@@ -10,7 +10,7 @@ from typing import Iterable
 
 from .strings_fa import FA
 
-_state = {"lang": "en", "persian_digits": False, "jalali": False}
+_state = {"lang": "en", "persian_digits": False, "jalali": False, "rtl": None}
 
 LRI, RLI, PDI = "⁦", "⁧", "⁩"
 _FA_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
@@ -27,7 +27,11 @@ def language() -> str:
 
 
 def is_rtl() -> bool:
-    return _state["lang"] == "fa"
+    return _state["rtl"] if _state["rtl"] is not None else _state["lang"] == "fa"
+
+
+def set_rtl_layout(rtl: bool | None) -> None:
+    _state["rtl"] = rtl
 
 
 def set_digits(persian: bool) -> None:

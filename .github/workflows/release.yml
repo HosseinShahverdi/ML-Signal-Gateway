@@ -1,0 +1,51 @@
+# Builds the Windows program on every tag vX.Y.Z and publishes a GitHub Release.
+# The in-app updater (Settings > Updates) downloads PSB-Gateway-Windows-X.Y.Z.zip and checks SHA256SUMS.txt.
+# Phase 2 adds the Android APK (PSB-Gateway-Android-X.Y.Z.apk) to the same release.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0
+      - run: pip install -r requirements-dev.txt
+      - run: QT_QPA_PLATFORM=offscreen python -m pytest -q
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements-dev.txt
+      - name: Build
+        run: >
+          pyinstaller --noconfirm --windowed --name PSB --icon app\assets\logo.ico
+          --add-data "app\assets;app\assets" --add-data "db;db"
+          --collect-submodules sklearn --hidden-import sklearn.utils._typedefs gateway.py
+      - name: Package
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          if (-not $v -or $v -eq "${{ github.ref_name }}") { $v = "0.0.0-dev" }
+          Compress-Archive -Path dist\PSB\* -DestinationPath "PSB-Gateway-Windows-$v.zip"
+          (Get-FileHash "PSB-Gateway-Windows-$v.zip" -Algorithm SHA256).Hash.ToLower() + "  PSB-Gateway-Windows-$v.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: |
+            PSB-Gateway-Windows-*.zip
+            SHA256SUMS.txt
+          generate_release_notes: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PSB-Gateway-Windows
+          path: PSB-Gateway-Windows-*.zip

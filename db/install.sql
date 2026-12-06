@@ -75,6 +75,7 @@ CREATE TABLE accounts (
   language       TEXT NOT NULL DEFAULT 'en' REFERENCES languages(code),
   theme          TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('system','light','dark')),
   joined_via_code_id INTEGER REFERENCES access_codes(id),
+  must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0,1)),
   failed_logins  INTEGER NOT NULL DEFAULT 0,
   locked_until   TEXT,
   last_seen_at   TEXT,
@@ -247,6 +248,7 @@ CREATE TABLE datasets (
   id          INTEGER PRIMARY KEY,
   strategy_id INTEGER REFERENCES strategies(id) ON DELETE SET NULL,
   file_name   TEXT NOT NULL,
+  file_path   TEXT NOT NULL,
   sha256      TEXT NOT NULL,
   rows        INTEGER NOT NULL,
   label_rate  REAL,
@@ -265,6 +267,8 @@ CREATE TABLE models (
   lift_pct    REAL,
   features    TEXT,                            -- JSON list
   band_stats  TEXT,                            -- JSON [[band, win%, n], ...]
+  report      TEXT,                            -- JSON full training report
+  dataset_id  INTEGER REFERENCES datasets(id) ON DELETE SET NULL,
   artifact_path TEXT,
   artifact_sha256 TEXT,
   trained_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
@@ -305,6 +309,9 @@ CREATE TABLE signals (
                 CHECK (status IN ('waiting_entry','in_trade','tp_hit','sl_hit','expired','cancelled')),
   status_reason TEXT,
   pinned        INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0,1)),
+  last_price    REAL,
+  execution     TEXT NOT NULL DEFAULT 'sent_only',   -- executed, sent_only, failed
+  note          TEXT,
   result_r      REAL,
   published_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
   closed_at     TEXT
@@ -409,7 +416,7 @@ CREATE TABLE exchanges (
   markets         TEXT NOT NULL,
   enabled         INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
   adapter_status  TEXT NOT NULL DEFAULT 'none' CHECK (adapter_status IN ('none','in_dev','ready')),
-  docs            TEXT,                        -- JSON [{file, sha256, version, size}]
+  docs            TEXT,                        -- JSON [{file, path, sha256, size}]
   docs_link       TEXT,
   passphrase_required INTEGER NOT NULL DEFAULT 0,
   guide_en        TEXT,
@@ -735,7 +742,8 @@ WHEN NEW.updated_at = OLD.updated_at
 BEGIN UPDATE accounts SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = NEW.id; END;
 
 -- ===================================================================== Seed data
-INSERT INTO schema_meta VALUES ('schema_version','5'), ('brief','ML Signal Gateway v5');
+-- No demo strategies, signals or users: the admin account is created by the first-run setup.
+INSERT INTO schema_meta VALUES ('schema_version','6'), ('brief','ML Signal Gateway v5');
 INSERT INTO languages VALUES ('en','English','ltr',1), ('fa','فارسی','rtl',0);
 INSERT INTO score_bands VALUES
  ('strong',80,100,'#2FB344','Strong','قوی','normal'),
@@ -786,22 +794,6 @@ INSERT INTO payment_methods (asset, network, derivation, min_confirmations, enab
 INSERT INTO exchanges (name, markets, enabled, adapter_status) VALUES
  ('Binance','spot,futures',1,'ready'), ('Bybit','spot,futures',1,'ready'), ('OKX','spot,futures',0,'in_dev'),
  ('KuCoin','spot,futures',0,'none'), ('Bitget','spot,futures',0,'none'), ('Gate.io','spot',0,'none'), ('MEXC','spot',0,'none');
-INSERT INTO strategies (key,name,market,style,source_type,entry_type,timeframe,execution_venue,min_score,desc_en,desc_fa,status,test_alert_at) VALUES
- ('pairs_spread_v2','Pairs Spread v2','forex','arbitrage','tradingview','limit','M5-M15','mt5_admin',55,
-  'Statistical arbitrage on a gold/forex pair. Both legs shown.','آربیتراژ آماری روی یک جفت طلا/فارکس.','active','2026-11-15T10:00:00Z'),
- ('us30_pullback','US30 Pullback','forex','scalping','tradingview','limit','M5','mt5_admin',55,NULL,NULL,'active','2026-11-15T10:00:00Z'),
- ('gold_half_trend','Gold Half-Trend','forex','swing','tradingview','limit','H4','mt5_admin',55,NULL,NULL,'active','2026-11-15T10:00:00Z'),
- ('btc_momentum','BTC Momentum','crypto','short_term','tradingview','limit','H1','member_exchanges',60,NULL,NULL,'active','2026-11-15T10:00:00Z'),
- ('eth_btc_arb','ETH/BTC Arb','crypto','arbitrage','python_plugin','market',NULL,'member_exchanges',70,NULL,NULL,'active','2026-11-15T10:00:00Z');
-UPDATE strategies SET arb_min_net_edge_pct = 0.15, arb_max_life_s = 60 WHERE key = 'eth_btc_arb';
-INSERT INTO strategy_alert_map (strategy_id, alert_field, signal_field, required)
-SELECT id, f.a, f.s, f.r FROM strategies, (
-  SELECT 'symbol' a, 'symbol' s, 1 r UNION ALL SELECT 'side','side',1 UNION ALL SELECT 'price','entry',1
-  UNION ALL SELECT 'sl','stop_loss',1 UNION ALL SELECT 'tp','take_profit',1 UNION ALL SELECT 'features.*','features',0) f;
-INSERT INTO plan_strategies SELECT 1, id FROM strategies WHERE key IN ('pairs_spread_v2','us30_pullback');
-INSERT INTO plan_strategies SELECT 2, id FROM strategies WHERE style <> 'arbitrage';
-INSERT INTO plan_strategies SELECT 3, id FROM strategies;
-INSERT INTO accounts (id, username, display_name, role_id, status) VALUES (1,'admin','Admin',1,'active');
 INSERT INTO legal_documents (doc_key,version,title_en,title_fa,body_en,body_fa,status,published_at) VALUES
  ('tos',3,'Terms of Service','شرایط استفاده','Signals are published for information only. They are not personal financial advice.',
   'سیگنال‌ها فقط برای اطلاع منتشر می‌شوند. این موارد مشاوره مالی نیستند.','published','2026-10-28T00:00:00Z'),

@@ -5,8 +5,9 @@ from . import tokens as T
 from .tokens import Palette
 
 
-def stylesheet(p: Palette, rtl: bool = False) -> str:
+def stylesheet(p: Palette, rtl: bool = False, normal: bool = False) -> str:
     r = T.RADIUS
+    row = 32 if normal else 26
     return f"""
 * {{ font-size: {T.FONT_BODY}px; color: {p.text}; outline: 0; }}
 QMainWindow, QWidget#Root {{ background: {p.background}; }}
@@ -18,7 +19,7 @@ QFrame#Sidebar {{ background: {p.sidebar}; border: none;
   border-{'left' if rtl else 'right'}: 1px solid {p.border}; }}
 QLabel#Brand {{ font-size: {T.FONT_TITLE}px; font-weight: 700; }}
 QPushButton#NavItem {{ text-align: {'right' if rtl else 'left'}; border: none; border-radius: {r}px;
-  padding: 0 8px; height: 26px; min-height: 26px; color: {p.muted}; }}
+  padding: 0 8px; height: {row}px; min-height: {row}px; color: {p.muted}; }}
 QPushButton#NavItem:hover {{ background: {p.hover}; color: {p.text}; }}
 QPushButton#NavItem:checked {{ background: {p.selected}; color: {p.text}; font-weight: 600; }}
 QPushButton#NavItem:disabled {{ color: {p.border}; }}
@@ -51,6 +52,7 @@ QPushButton:pressed {{ background: {p.selected}; }}
 QPushButton:disabled {{ color: {p.muted}; }}
 QPushButton#Primary {{ background: {p.accent}; color: {p.accent_text}; border-color: {p.accent}; font-weight: 600; }}
 QPushButton#Primary:hover {{ background: {p.accent}; border-color: {p.text}; }}
+QPushButton#Primary:disabled {{ background: {p.row}; color: {p.muted}; border-color: {p.border}; }}
 QPushButton#Danger {{ background: transparent; color: {T.DANGER}; border-color: {T.DANGER}; }}
 QPushButton#DangerSolid {{ background: {T.DANGER}; color: white; border-color: {T.DANGER}; font-weight: 700; }}
 QPushButton#Ghost {{ background: transparent; border-color: transparent; color: {p.muted}; }}

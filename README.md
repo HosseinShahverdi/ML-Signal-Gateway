@@ -1,75 +1,73 @@
-# ML Signal Gateway — PC program (Phase 1)
+# PSB — ML Signal Gateway (Windows program, v1.0.0)
 
-Windows desktop program for **PSB Enterprise**: an Admin console plus a restricted PC client.
-Built from `docs/ML_Signal_Gateway_Brief_v5.pdf`. The Android/iOS app is Phase 2.
+Windows desktop program for **PSB Enterprise**, built from `docs/ML_Signal_Gateway_Brief_v5.pdf`.
+One program, two roles:
 
-TradingView strategies send signals → a model scores each one **1–100** → every signal is published with
-its score and color → a price monitor tracks its status in real time → optional execution on MT5 (Forex)
-or members' own exchange keys (crypto). Low scores never hide or block a signal; they only block auto-execution.
+- **Admin PC** — runs the PSB server: receives TradingView alerts, scores them 1–100, publishes every
+  signal, tracks its status from live prices, executes on MT5 (Forex) and members' exchange keys (crypto),
+  and manages users, codes, plans, payments, news, legal texts, models and settings.
+- **PC trader** — the same program on another PC, signed in to the admin's server with a restricted
+  account. Sees only the panels the admin allows and auto-trades on **their own** MT5.
 
-## Run
+The Android app is Phase 2 (see `docs/UPDATES.md` for the shared update channel).
 
-```bash
+Test guide (Persian): `docs/PSB_Test_Guide_FA.pdf`.
+
+## Install and run
+
+```bat
 pip install -r requirements.txt
-python -m app                 # admin console with the animated PSB logo intro
-python -m app --client        # restricted PC client (PC trader)
-python -m app --lang fa       # Persian, right-to-left
-python -m app --theme light   # light / dark / system
-python -m app --no-intro
-python -m app --screenshots out/   # render every screen to PNG (QA)
+python -m app            :: or double-click run.bat
 ```
 
-On Windows you can also double-click `run.bat` (admin) or `run_client.bat` (PC client).
-Build a single-folder Windows app with `build_windows.bat` (PyInstaller).
+First run asks how the PC is used: **Admin** (create the admin account) or **PC trader** (enter the
+admin's server address, username and the one-time code the admin gave you).
 
-Tests: `python -m pytest -q` (27 tests: scoring, status machine, webhook pipeline, encryption, database, training).
+Data lives in `%APPDATA%\PSB\MLSignalGateway` (encrypted database, models, datasets, backups).
+Use `--data DIR` for a separate test folder.
 
-## What works now
+Windows build: `build_windows.bat` → `dist\PSB\PSB.exe`. Pushing a tag `vX.Y.Z` builds the Windows zip
+in GitHub Actions and publishes a Release, which the in-app updater installs.
 
-| Area | Status |
+Tests: `python -m pytest -q` (39 tests, including HTTP webhook → signal → status → order end to end).
+
+## What is real now
+
+| Area | How it works |
 |---|---|
-| Design system | Compact tokens from the brief (12 px body, 28 px rows, 38 px signal rows, 6 px radius, hairline borders), **light and dark** themes, **English and Persian with full RTL** (sidebar moves right, text right-aligned, symbols/prices stay LTR with Unicode isolates), Persian digits and Jalali calendar options, Vazirmatn font bundled, **Lucide icon set** (no plain circles) |
-| Logo intro | PSB logo animation: the arrow mark sweeps in with a red arc, the wordmark reveals, a progress line fills, the intro pops, and the logo flies into the program's sidebar |
-| 16 desktop screens | Workspace, Train (with Data step), Models, New strategy wizard, Signals, Publish, Users, Roles and PC access, Access codes, Plans, Payments, App control and news, Exchanges, Legal, Settings, restricted PC client — plus Strategies list, Trades and Risk |
-| Real-time status | `PriceMonitor` drives Waiting → In trade → TP hit / SL hit, Expired (price moved too far, TP/SL touched before entry, max age, arbitrage net edge / max life) and Cancelled. In PAPER mode a demo price feed drives it live on screen |
-| Scoring | Bands 1–19 / 20–39 / 40–59 / 60–79 / 80–100, smooth red→green colors, calibrated probability × 100 minus risk-flag penalties capped at −15, labelled baseline score when no model exists |
-| Training | Upload Excel/CSV, column roles guessed, time-ordered 70/15/15 split, isotonic calibration, AUC / precision / recall / F1, confusion matrix, feature importance, win rate per score band, reliability error, leakage warnings. Modules: XGBoost, LightGBM (used if installed, otherwise gradient boosting), Random Forest, Logistic, Isolation Forest, K-Means regime, Ensemble. Models save as joblib |
-| Webhook pipeline | `app/core/pipeline.py`: HMAC or shared secret, dedupe, validation, scoring, publish-always, price-monitor registration, execution policy, kill switch, model-failure fallback (baseline, no auto-execute) |
-| Admin actions | Generate / copy / revoke access codes (stored SHA-256 hashed), rename, reset password (one-time 10-minute code), kick, suspend, ban with reason, revoke keys, delete, per-user restrictions, create PC trader access, invalidate / pin signals, mode PAPER → DEMO → LIVE (LIVE needs typed confirmation), kill switch, plans editor, manual invoice actions, news composer, feature switches, legal versioning with re-accept. Every action goes to the audit log |
-| Security | Argon2id passwords, AES-256-GCM field encryption bound to table.column, data keys wrapped by a master key from Windows DPAPI, SQLCipher support |
-| Database | `db/install.sql`: 51 tables, 7 views, 11 triggers, seed data, 20 named queries (Q01–Q20). Enforced rules include append-only audit log, withdraw-enabled keys refused, one ACTIVE model per strategy, no duplicate orders, strategy activation needs a style and a test alert, closed signals cannot reopen, paid invoice starts/extends the subscription, ban ends sessions and pauses auto-trade |
+| Database | `db/install.sql` (51 tables, 7 views, 11 triggers, 20 named queries) on SQLite. Every screen reads and writes it; nothing is mock data. A fresh install starts empty |
+| Encryption | AES-256-GCM for every secret column and secret setting; data key wrapped by a master key protected with Windows DPAPI; Argon2id passwords; key rotation re-encrypts everything; encrypted backups |
+| Sign-in and roles | First-run admin setup, sign-in with lockout, one-time login codes (reset / new device / PC access), forced password change, join with access code (typed, no QR), editable role permissions, per-user restrictions |
+| Webhook server | Built-in HTTP server: `POST /webhook` (TradingView), `POST /predict`, `GET /health`, and `/api/*` for PC traders. Secret in body or HMAC header, de-duplication, validation |
+| Signals | Score from the strategy's ACTIVE model (or a labelled baseline), risk-flag penalties capped at −15, always published, status machine (waiting → in trade → TP / SL, expired, cancelled), survives restarts |
+| Prices | Binance public prices for crypto (no key needed), MT5 ticks for Forex; a demo feed exists only for testing and is labelled in the top bar |
+| Execution | PAPER (recorded fills) → DEMO → LIVE (typed confirmation). MT5 orders via the MetaTrader5 package; exchange orders via Binance / Bybit adapters (testnet in DEMO); limits, kill switch, no duplicate orders |
+| Strategies | Create, edit, version, export / import JSON, test alert (real HTTP to the server), activate only after style + test alert, signal simulator |
+| Training | Excel / CSV upload, editable column roles, 7 modules, time-ordered split, calibration, metrics, band win rates; trained models are registered (SHADOW → ACTIVE), exportable (.zip, ONNX) |
+| Telegram | Signal posts with your template, test connection, payment bot (`/plans /link /status /pay /renew`, long polling — no public URL needed) |
+| Payments | Invoices with unique amounts, TRC20 (TronGrid) / BEP20 (BscScan) chain watcher every 60 s, manual paid / cancel, subscriptions start automatically |
+| Exchanges | Enable per exchange (only Ready adapters), upload API docs, key guide EN/FA, key permission test (withdraw-enabled keys refused) |
+| Updates | Settings > Updates: checks GitHub Releases, verifies SHA-256, installs after closing and restarts |
+| UI | Light / dark, English / Persian RTL, Persian digits, Jalali dates, compact tokens, Lucide icons, animated PSB logo intro |
 
-**Safety defaults:** the program always starts in PAPER mode. Live trading is never enabled by default.
+## Needs your accounts to go live
 
-## Project layout
+The code for these is in place, but they only work with your own credentials:
+TradingView alerts need the server reachable from the internet (router port-forward, a VPS, or a tunnel)
+and its address in Settings > Connections; MT5 needs the terminal installed and logged in; Telegram needs
+bot tokens; payments need your receiving addresses (and a BscScan key for BEP20); exchange trading needs
+member keys; updates from this private repo need a GitHub token with read access.
+
+## Layout
 
 ```
-app/
-  main.py               entry point (python -m app)
-  core/                 tokens, theme, i18n (+ strings_fa), icons, scoring, status machine,
-                        pipeline, security, ml, db, store (UI state + actions)
-  ui/                   shell (window, sidebar, top bar), splash (logo intro), widgets
-  ui/screens/           workspace, strategies, signals, users, money, content, client
-  assets/               PSB logo (+ transparent mark / wordmark), Lucide icons (ISC), Vazirmatn (OFL)
-db/install.sql          full schema
-docs/                   brief v5 (PDF), screenshots
-tests/                  pytest suite
+app/core/       engine (back end), db, security, scoring, status machine, pipeline, ml, i18n, theme
+app/services/   HTTP server + API, price feed, MT5, Telegram, payments, exchanges, updater, remote client
+app/ui/         shell, sign-in dialogs, splash, widgets, screens/
+db/install.sql  schema v6
+tests/          pytest suite
+docs/           brief, test guide, update design
 ```
 
-## Note on install.sql
-
-The brief says an `install.sql` ships with the PDF, but only the PDF was provided. `db/install.sql` here is
-written from the brief's table list (section 10) and rules. If you have the original file, add it and the
-two can be reconciled.
-
-## Next (PC program)
-
-1. Persist the console to the encrypted database (replace the in-memory store with `app/core/db.py`).
-2. Hub service: FastAPI webhook / REST / WebSocket / JWT on the VPS, wired to `Gateway`.
-3. MT5 connector (MetaTrader5 package) for admin execution and PC clients; tick feed into `PriceMonitor`.
-4. Plans and payments: chain watcher (TRC20 / BEP20), invoices, Telegram bot.
-5. Exchange gateway (ccxt adapters for Binance and Bybit), key vault, member auto-trade.
-6. Then Phase 2: Flutter Android/iOS app.
-
-Legal note from the brief: running a signal service and trading on members' accounts can be regulated in some
-countries. Review this before opening the service to others. This is not legal advice.
+Legal note from the brief: running a signal service and trading on members' accounts can be regulated in
+some countries. Review this before opening the service to others. This is not legal advice.

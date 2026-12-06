@@ -1,15 +1,15 @@
-"""ML Signal Gateway - Windows desktop program (Admin console / restricted PC client).
+"""PSB - ML Signal Gateway: Windows desktop program (Admin console / restricted PC client).
 
 Usage:
-    python -m app                      # admin console with animated logo intro
-    python -m app --client             # restricted PC client (PC trader)
-    python -m app --lang fa --theme light
+    python -m app                      # intro, sign-in, then the console for your role
     python -m app --no-intro
-    python -m app --screenshots out/   # render every screen to PNG (QA)
+    python -m app --data DIR           # use another data folder (default: %APPDATA%\\PSB\\MLSignalGateway)
+    python -m app --screenshots out/   # QA: build a scratch database through the real pipeline, render every screen
 """
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -26,47 +26,79 @@ def _load_fonts() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="ml-signal-gateway")
-    ap.add_argument("--client", action="store_true", help="restricted PC client mode")
+    ap = argparse.ArgumentParser(prog="psb-gateway")
+    ap.add_argument("--no-intro", action="store_true")
+    ap.add_argument("--data", metavar="DIR")
     ap.add_argument("--lang", choices=["en", "fa"])
     ap.add_argument("--theme", choices=["system", "light", "dark"])
-    ap.add_argument("--no-intro", action="store_true")
     ap.add_argument("--screenshots", metavar="DIR")
     args = ap.parse_args(argv)
+    if args.data:
+        os.environ["PSB_DATA_DIR"] = args.data
 
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("ML Signal Gateway")
+    app.setApplicationName("PSB")
     app.setOrganizationName("PSB Enterprise")
+    app.setQuitOnLastWindowClosed(False)
     _load_fonts()
-
-    from .core.store import Store
-    from .ui.shell import MainWindow, apply_appearance
-
-    store = Store()
-    if args.lang:
-        store.settings["lang"] = args.lang
-    if args.theme:
-        store.settings["theme"] = args.theme
-    apply_appearance(app, store)
 
     if args.screenshots:
         from .tools.screens import capture_all
-        return capture_all(app, store, Path(args.screenshots), client=args.client)
+        return capture_all(app, Path(args.screenshots), lang=args.lang or "en", theme=args.theme or "dark")
 
-    win = MainWindow(store, client_mode=args.client)
-    if args.no_intro:
+    from .core.engine import VERSION, Engine
+    from .ui import auth
+    from .ui.shell import MainWindow, apply_appearance
+
+    eng = Engine()
+    if args.lang:
+        eng.set_setting("ui.lang", args.lang, log=False)
+    if args.theme:
+        eng.set_setting("ui.theme", args.theme, log=False)
+    apply_appearance(app, eng)
+    state: dict = {}
+
+    def on_lang(lang: str) -> None:
+        eng.set_setting("ui.lang", lang, log=False)
+        apply_appearance(app, eng)
+
+    def open_console(first: bool) -> None:
+        if not auth.sign_in(eng, on_lang):
+            app.quit()
+            return
+        from .services.hub import Services
+        is_admin = eng.session.is_admin and eng.remote is None
+        svc = Services(eng, admin=is_admin)
+        if not is_admin:
+            from .services.remote import ClientData, LocalClient
+            svc.client = ClientData(eng, eng.remote or LocalClient(eng), svc.mt5)
+        svc.start()
+        win = MainWindow(eng, svc)
+        state["win"], state["svc"] = win, svc
+
+        def signed_out():
+            svc.stop()
+            win.hide()
+            win.deleteLater()
+            QTimer.singleShot(0, lambda: open_console(False))
+        win.signed_out.connect(signed_out)
         win.show()
+        win.raise_()
+        win.activateWindow()
+        if first and not args.no_intro:
+            QTimer.singleShot(60, win.play_logo_fly_in)
+        if eng.flag("update.auto_check"):
+            from .ui.tasks import run_async
+            run_async(svc.updater.check, lambda r, e: r and r.get("available") and win.show_update_banner(r["version"]))
+        app.setQuitOnLastWindowClosed(True)
+
+    if args.no_intro:
+        QTimer.singleShot(0, lambda: open_console(True))
     else:
         from .ui.splash import SplashIntro
-        splash = SplashIntro()
-
-        def reveal():
-            win.show()
-            win.raise_()
-            win.activateWindow()
-            QTimer.singleShot(60, win.play_logo_fly_in)
-        splash.finished.connect(reveal)
+        splash = SplashIntro(version=f"v{VERSION}")
+        splash.finished.connect(lambda: open_console(True))
         splash.start()
     return app.exec()
 

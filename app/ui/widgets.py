@@ -231,6 +231,11 @@ class Badge(QLabel):
         self.setStyleSheet(f"color:{c}; border:1px solid {c}; border-radius:4px; padding:0 5px;"
                            f"font-size:9.5px; font-weight:700; background:transparent;")
         self.setFixedHeight(16)
+        f = QFont(self.font())
+        f.setPixelSize(10)
+        f.setBold(True)
+        from PySide6.QtGui import QFontMetrics
+        self.setMinimumWidth(QFontMetrics(f).horizontalAdvance(self.text()) + 16)
         self.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
 
 
@@ -245,8 +250,12 @@ class StatusChip(QWidget):
         c = STATUS_COLOR[status]
         lay.addWidget(icon_label(STATUS_ICON[status], c, 12))
         if show_text:
-            lay.addWidget(label(tr(STATUS_TEXT[status]), color=c, size=11))
-            self.setMinimumWidth(88)
+            lb = label(tr(STATUS_TEXT[status]), color=c, size=11)
+            f = QFont(lb.font())
+            f.setPixelSize(11)
+            from PySide6.QtGui import QFontMetrics
+            lay.addWidget(lb)
+            self.setMinimumWidth(max(70, QFontMetrics(f).horizontalAdvance(lb.text()) + 26))
         lay.addStretch(1)
         self.setLayout(lay)
 
@@ -406,7 +415,8 @@ def fill_table(t: QTableWidget, rows: Sequence[Sequence]) -> None:
                 t.setItem(r, c, QTableWidgetItem(""))
                 val.ensurePolished()
                 holder.ensurePolished()
-                widget_w[c] = max(widget_w.get(c, 0), val.sizeHint().width() + 12)
+                widget_w[c] = max(widget_w.get(c, 0), max(val.sizeHint().width(), val.minimumWidth(),
+                                                             val.minimumSizeHint().width()) + 16)
             else:
                 text, color = (val if isinstance(val, tuple) else (val, None))
                 it = QTableWidgetItem(num(text) if isinstance(text, (int, float)) else str(text))
@@ -440,7 +450,7 @@ def kv_grid(pairs: Sequence[tuple[str, object]], key_w: int = 120) -> QWidget:
     g.setHorizontalSpacing(10)
     g.setVerticalSpacing(5)
     for i, (k, v) in enumerate(pairs):
-        kl = label(tr(k), "Muted")
+        kl = label(tr(k) if k.isascii() else k, "Muted")
         kl.setMinimumWidth(key_w)
         g.addWidget(kl, i, 0)
         if isinstance(v, QWidget):
@@ -503,6 +513,11 @@ class EquityChart(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         allv = [v for s in self.series for v in s]
+        if len([1 for s in self.series if len(s) > 1]) == 0:
+            p.setPen(QColor(pal().muted))
+            p.drawText(self.rect(), Qt.AlignCenter, tr("No closed signals yet"))
+            p.end()
+            return
         lo, hi = min(allv), max(allv)
         w, h = self.width() - 4, self.height() - 6
         p.setPen(QPen(QColor(pal().border), 1, Qt.DashLine))
@@ -510,6 +525,8 @@ class EquityChart(QWidget):
             y = 3 + h * k / 4
             p.drawLine(2, int(y), int(w), int(y))
         for s, c in zip(self.series, self.colors):
+            if len(s) < 2:
+                continue
             pen = QPen(QColor(c), 1.6)
             p.setPen(pen)
             n = len(s)
@@ -618,3 +635,104 @@ class Grid(QWidget):
         for it in items:
             _add(self.columns[col], it)
         return self
+
+
+# -- dialogs -----------------------------------------------------------------------------
+def confirm(parent, title: str, text: str) -> bool:
+    from PySide6.QtWidgets import QMessageBox
+    box = QMessageBox(QMessageBox.Question, title, text, QMessageBox.Yes | QMessageBox.No, parent)
+    box.button(QMessageBox.Yes).setText(tr("Yes"))
+    box.button(QMessageBox.No).setText(tr("No"))
+    return box.exec() == QMessageBox.Yes
+
+
+def info(parent, title: str, text: str, error: bool = False) -> None:
+    from PySide6.QtWidgets import QMessageBox
+    box = QMessageBox(QMessageBox.Critical if error else QMessageBox.Information, title, text, QMessageBox.Ok, parent)
+    box.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    box.exec()
+
+
+def ask_text(parent, title: str, caption: str, text: str = "", password: bool = False) -> str | None:
+    from PySide6.QtWidgets import QInputDialog, QLineEdit
+    v, ok = QInputDialog.getText(parent, title, caption, QLineEdit.Password if password else QLineEdit.Normal, text)
+    return v if ok else None
+
+
+def clear(layout) -> None:
+    while layout.count():
+        it = layout.takeAt(0)
+        if it.widget():
+            it.widget().deleteLater()
+        elif it.layout():
+            clear(it.layout())
+
+
+def empty(text: str) -> QLabel:
+    lb = label(text, "Muted", wrap_=True)
+    lb.setAlignment(Qt.AlignCenter)
+    lb.setMinimumHeight(60)
+    return lb
+
+
+class Dialog:
+    """Small form dialog builder: d = Dialog(parent, title); e = d.line("Name"); if d.run(): ..."""
+
+    def __init__(self, parent, title: str, width: int = 420):
+        from PySide6.QtWidgets import QDialog
+        self.d = QDialog(parent)
+        self.d.setWindowTitle(title)
+        self.d.setMinimumWidth(width)
+        self.lay = QVBoxLayout(self.d)
+        self.lay.setContentsMargins(18, 16, 18, 16)
+        self.lay.setSpacing(8)
+        self.err = label("", color=T.DANGER, wrap_=True)
+        self.err.hide()
+
+    def add(self, *items) -> None:
+        for it in items:
+            _add(self.lay, it)
+
+    def line(self, caption: str, text: str = "", password: bool = False, ltr_: bool = False):
+        from PySide6.QtWidgets import QLineEdit
+        e = QLineEdit(text)
+        if password:
+            e.setEchoMode(QLineEdit.Password)
+        if ltr_:
+            e.setLayoutDirection(Qt.LeftToRight)
+        self.lay.addWidget(field(caption, e))
+        return e
+
+    def combo(self, caption: str, items: Sequence[tuple[str, object]], current=None):
+        from PySide6.QtWidgets import QComboBox
+        c = QComboBox()
+        for t, v in items:
+            c.addItem(t, v)
+            if v == current:
+                c.setCurrentIndex(c.count() - 1)
+        self.lay.addWidget(field(caption, c))
+        return c
+
+    def text(self, caption: str, text: str = "", height: int = 120):
+        from PySide6.QtWidgets import QPlainTextEdit
+        e = QPlainTextEdit(text)
+        e.setFixedHeight(height)
+        self.lay.addWidget(field(caption, e))
+        return e
+
+    def fail(self, msg: str) -> None:
+        self.err.setText(msg)
+        self.err.show()
+
+    def run(self, ok_text: str = "", validate: Callable[[], str | None] | None = None) -> bool:
+        from PySide6.QtWidgets import QDialog
+        self.lay.addWidget(self.err)
+        def ok():
+            msg = validate() if validate else None
+            if msg:
+                self.fail(msg)
+            else:
+                self.d.accept()
+        self.lay.addLayout(hbox("stretch", button(tr("Cancel"), kind="Ghost", on_click=self.d.reject),
+                                button(ok_text or tr("Save"), "check", "Primary", ok)))
+        return self.d.exec() == QDialog.Accepted

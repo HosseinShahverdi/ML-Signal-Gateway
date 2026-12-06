@@ -26,14 +26,14 @@ class SplashIntro(QWidget):
     INTRO_MS = 2600
     POP_MS = 380
 
-    def __init__(self, subtitle: str = "ML Signal Gateway", version: str = "v0.1"):
+    def __init__(self, subtitle: str = "ML Signal Gateway", version: str = "v1.0.0"):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.SplashScreen)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.mark = QPixmap(str(ASSETS / "logo_mark.png"))
         self.word = QPixmap(str(ASSETS / "logo_text.png"))
         self.subtitle, self.version = subtitle, version
-        self.resize(520, 420)
+        self.resize(500, 460)
         scr = QGuiApplication.primaryScreen().availableGeometry()
         self.move(scr.center() - self.rect().center())
         self.p = 0.0      # intro progress
@@ -101,41 +101,28 @@ class SplashIntro(QWidget):
         p.setBrush(QColor("#FFFFFF"))
         p.drawRoundedRect(card, 14, 14)
 
-        # mark: rotate + scale with overshoot
+        # Layout (no overlaps): mark 52-188, wordmark 206-306, red rule 318, subtitle 330, status 352, bar 380
         t = _seg(self.p, 0.05, 0.42)
         s = _ease(t, QEasingCurve.OutBack)
-        rot = -28 * (1 - _ease(t, QEasingCurve.OutCubic))
-        mh = 150
+        rot = -24 * (1 - _ease(t, QEasingCurve.OutCubic))
+        mh = 136
         mw = mh * self.mark.width() / self.mark.height()
-        cx, cy = W / 2, 135
+        cx, cy = W / 2, 120
         p.save()
         p.setOpacity(min(1.0, t * 1.6))
         p.translate(cx, cy)
         p.rotate(rot)
         p.scale(max(0.01, 0.35 + 0.65 * s), max(0.01, 0.35 + 0.65 * s))
-        # slide the arrow up from bottom-left along its direction
-        off = 40 * (1 - _ease(t, QEasingCurve.OutCubic))
+        off = 36 * (1 - _ease(t, QEasingCurve.OutCubic))
         p.drawPixmap(QRectF(-mw / 2 - off, -mh / 2 + off, mw, mh), self.mark, QRectF(self.mark.rect()))
         p.restore()
 
-        # sweeping red accent arc under the mark
-        a = _seg(self.p, 0.30, 0.55)
-        if a > 0:
-            p.setOpacity(1.0 - _seg(self.p, 0.55, 0.75))
-            pen = p.pen()
-            pen.setColor(QColor("#B3192A"))
-            pen.setWidthF(3)
-            pen.setCapStyle(Qt.RoundCap)
-            p.setPen(pen)
-            p.setBrush(Qt.NoBrush)
-            p.drawArc(QRectF(cx - 95, cy - 95, 190, 190), 200 * 16, int(-220 * 16 * _ease(a, QEasingCurve.OutCubic)))
-
         # wordmark: clip-reveal left to right, slight rise
-        w = _ease(_seg(self.p, 0.38, 0.68), QEasingCurve.OutCubic)
+        w = _ease(_seg(self.p, 0.36, 0.64), QEasingCurve.OutCubic)
+        ww = 210
+        wh = ww * self.word.height() / self.word.width()
         if w > 0:
-            ww = 230
-            wh = ww * self.word.height() / self.word.width()
-            r = QRectF(cx - ww / 2, 225 + 10 * (1 - w), ww, wh)
+            r = QRectF(cx - ww / 2, 206 + 8 * (1 - w), ww, wh)
             p.save()
             p.setOpacity(1.0)
             clip = QPainterPath()
@@ -144,7 +131,16 @@ class SplashIntro(QWidget):
             p.drawPixmap(r, self.word, QRectF(self.word.rect()))
             p.restore()
 
-        # subtitle + progress line
+        # red accent rule grows from the center, below the wordmark
+        a = _ease(_seg(self.p, 0.55, 0.75), QEasingCurve.OutCubic)
+        rule_y = 206 + wh + 12
+        if a > 0:
+            p.setOpacity(1.0)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#B3192A"))
+            p.drawRoundedRect(QRectF(cx - 32 * a, rule_y, 64 * a, 3), 1.5, 1.5)
+
+        # subtitle + status + progress line
         st = _ease(_seg(self.p, 0.62, 0.85), QEasingCurve.OutCubic)
         p.setOpacity(st)
         f = QFont(self.font())
@@ -152,13 +148,14 @@ class SplashIntro(QWidget):
         f.setBold(True)
         p.setFont(f)
         p.setPen(QColor("#0B2E57"))
-        p.drawText(QRectF(0, 318, W, 18), Qt.AlignCenter, self.subtitle)
+        p.drawText(QRectF(0, rule_y + 12, W, 18), Qt.AlignCenter, self.subtitle)
         f.setBold(False)
         f.setPixelSize(10)
         p.setFont(f)
         p.setPen(QColor("#6B7190"))
-        p.drawText(QRectF(0, 338, W, 14), Qt.AlignCenter, f"{self.status}  ·  {self.version}")
-        bar = QRectF(W / 2 - 90, 360, 180, 3)
+        p.drawText(QRectF(0, rule_y + 34, W, 14), Qt.AlignCenter, f"{self.status}  ·  {self.version}")
+        bar = QRectF(W / 2 - 90, rule_y + 60, 180, 3)
+        p.setOpacity(1.0)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#E7ECFF"))
         p.drawRoundedRect(bar, 1.5, 1.5)

@@ -1,5 +1,6 @@
 @echo off
-REM Builds dist\MLSignalGateway (admin console). Run from a Windows machine with Python 3.11+.
+REM Builds dist\PSB\PSB.exe on Windows (Python 3.11+). Releases are built automatically by GitHub Actions on tags vX.Y.Z.
 cd /d %~dp0
 pip install -r requirements-dev.txt
-pyinstaller --noconfirm --windowed --name MLSignalGateway --icon app\assets\logo.ico --add-data "app\assets;app\assets" --add-data "db;db" --collect-submodules sklearn gateway.py
+pyinstaller --noconfirm --windowed --name PSB --icon app\assets\logo.ico --add-data "app\assets;app\assets" --add-data "db;db" --collect-submodules sklearn --hidden-import sklearn.utils._typedefs gateway.py
+echo Done: dist\PSB\PSB.exe

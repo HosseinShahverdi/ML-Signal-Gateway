@@ -201,6 +201,7 @@ def test_strategy_needs_style_and_test_alert(con):
 
 
 def test_signal_events_and_no_reopen(con):
+    con.execute("INSERT INTO strategies (id, key, name, market) VALUES (1, 'x', 'X', 'forex')")
     con.execute("INSERT INTO signals (id, strategy_id, symbol, side, entry, sl, tp, model_score, score, band) "
                 "VALUES ('s1', 1, 'XAUUSD', 'buy', 2650.5, 2640, 2670, 72, 73, 'good')")
     db.q(con, "Q03", id="s1", status="in_trade", reason="price reached entry", result_r=None)

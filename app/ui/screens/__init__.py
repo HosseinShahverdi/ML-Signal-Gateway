@@ -3,10 +3,8 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QWidget
 
-from ...core.store import Store
 
-
-def build_screen(key: str, store: Store, win) -> QWidget:
+def build_screen(key: str, eng, win) -> QWidget:
     from . import client, content, money, signals, strategies, users, workspace
 
     registry = {
@@ -31,7 +29,9 @@ def build_screen(key: str, store: Store, win) -> QWidget:
         "settings": content.SettingsScreen,
         "client_autotrade": client.ClientAutoTradeScreen,
         "client_signals": client.ClientSignalsScreen,
+        "client_strategies": client.ClientStrategiesScreen,
+        "client_models": client.ClientModelsScreen,
         "client_account": client.ClientAccountScreen,
         "client_settings": client.ClientSettingsScreen,
     }
-    return registry[key](store, win)
+    return registry[key](eng, win)
