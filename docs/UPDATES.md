@@ -6,8 +6,10 @@ Both apps use one release channel: **GitHub Releases** of this repository.
 
 1. Raise `VERSION` in `app/core/engine.py` (and, in Phase 2, `versionName`/`versionCode` of the Android app).
 2. Push a tag: `git tag v1.0.1 && git push origin v1.0.1`.
-3. GitHub Actions (`.github/workflows/release.yml`) runs the tests, builds `PSB-Gateway-Windows-1.0.1.zip`,
-   writes `SHA256SUMS.txt` and publishes the Release. Phase 2 adds `PSB-Gateway-Android-1.0.1.apk` to the same job.
+3. GitHub Actions (`.github/workflows/release.yml`) runs the tests, builds `PSB-Gateway-Windows-1.0.1.zip`
+   (used by the in-app updater) and `PSB-Gateway-Setup-1.0.1.exe` (Inno Setup installer for first-time
+   installs), writes `SHA256SUMS.txt` and publishes the Release. Phase 2 adds
+   `PSB-Gateway-Android-1.0.1.apk` to the same job.
 
 ## Windows program (done)
 

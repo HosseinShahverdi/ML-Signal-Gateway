@@ -1,4 +1,4 @@
-# PSB — ML Signal Gateway (Windows program, v1.0.0)
+# PSB — ML Signal Gateway (Windows program, v1.1.0)
 
 Windows desktop program for **PSB Enterprise**, built from `docs/ML_Signal_Gateway_Brief_v5.pdf`.
 One program, two roles:
@@ -20,8 +20,16 @@ pip install -r requirements.txt
 python -m app            :: or double-click run.bat
 ```
 
-First run asks how the PC is used: **Admin** (create the admin account) or **PC trader** (enter the
-admin's server address, username and the one-time code the admin gave you).
+First run asks how the PC is used: **Admin** or **PC trader** (enter the admin's server address,
+username and the one-time code the admin gave you).
+
+**Admin sign-up is disabled.** Choosing Admin seeds a default admin in the database
+(`admin` / `PSB-Admin-2026`; override with `PSB_ADMIN_USER` / `PSB_ADMIN_PASSWORD` before first start).
+Sign in with it, set a new password (forced), create your own admin in **Users**, then delete the
+default account. Admins can also be defined directly in the database on the server PC:
+`python tools/make_admin.py --username boss --password "..."`. The last active admin can never be
+deleted, demoted or suspended, access codes can never create admins, and admins cannot sign in
+remotely (server PC only).
 
 Data lives in `%APPDATA%\PSB\MLSignalGateway` (encrypted database, models, datasets, backups).
 Use `--data DIR` for a separate test folder.

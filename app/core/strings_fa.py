@@ -574,3 +574,13 @@ FA.update({
     "Stop loss touched before entry (setup invalid)": "حد ضرر پیش از ورود لمس شد (ستاپ نامعتبر)",
     "Low risk ": "ریسک کم", "Medium risk ": "ریسک متوسط", "High risk ": "ریسک بالا", "Low risk": "ریسک کم",
 })
+
+
+# Launch update (v1.1.0): default admin bootstrap
+FA.update({
+    "Default admin created": "ادمین پیش\u200cفرض ساخته شد",
+    "Admin sign-up is disabled. A default admin account was created in the database:":
+        "ثبت\u200cنام ادمین غیرفعال است. یک اکانت ادمین پیش\u200cفرض در دیتابیس ساخته شد:",
+    "Sign in with it now; you must set a new password. Then create your own admin in Users and delete this default account.":
+        "الان با آن وارد شوید؛ باید رمز جدیدی تعیین کنید. سپس در بخش کاربران، ادمین خودتان را بسازید و این اکانت پیش\u200cفرض را حذف کنید.",
+})

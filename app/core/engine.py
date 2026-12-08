@@ -29,7 +29,7 @@ from .pipeline import Alert, Gateway, StrategyDef
 from .scoring import ScoreBreakdown, band_for, should_execute
 from .status import EntryType, ExpiryRule, PriceMonitor, Status, TrackedSignal, r_multiple
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 UTC = dt.timezone.utc
 
 DEFAULT_SETTINGS = {
@@ -221,6 +221,42 @@ class Engine:
         return self.one("SELECT 1 FROM accounts a JOIN roles r ON r.id = a.role_id WHERE r.name = 'Admin' "
                         "AND a.status = 'active'") is not None
 
+    def bootstrap_default_admin(self) -> tuple[str, str]:
+        """First run on the server PC: seed the default admin (admin sign-up is disabled).
+
+        Override with PSB_ADMIN_USER / PSB_ADMIN_PASSWORD before the first start, or define admins
+        directly in the database (tools/make_admin.py). The default password must be changed at the
+        first sign-in; then create your own admin in Users and delete the default account.
+        """
+        if self.has_admin():
+            raise ValueError("An active admin already exists")
+        user = (os.environ.get("PSB_ADMIN_USER") or "admin").strip().lstrip("@")
+        password = os.environ.get("PSB_ADMIN_PASSWORD") or "PSB-Admin-2026"
+        if len(password) < 8:
+            raise ValueError("PSB_ADMIN_PASSWORD must be at least 8 characters")
+        row = self.one("SELECT id FROM accounts WHERE username = ?", (user,))
+        if row:
+            self.x("UPDATE accounts SET role_id = ?, status = 'active', password_hash = ?, "
+                   "must_change_password = 1, failed_logins = 0, locked_until = NULL WHERE id = ?",
+                   (self.role_id("Admin"), security.hash_password(password), row["id"]))
+        else:
+            self.create_account(user, "Administrator", "Admin", password, must_change=True)
+        self.audit("bootstrap default admin", f"@{user}")
+        return user, password
+
+    def _admin_count(self, exclude_id: int | None = None) -> int:
+        sql = ("SELECT COUNT(*) n FROM accounts a JOIN roles r ON r.id = a.role_id "
+               "WHERE r.name = 'Admin' AND a.status = 'active'")
+        args: tuple = ()
+        if exclude_id is not None:
+            sql += " AND a.id != ?"
+            args = (exclude_id,)
+        return self.one(sql, args)["n"]
+
+    def _is_admin_account(self, aid: int) -> bool:
+        r = self.one("SELECT r.name n FROM accounts a JOIN roles r ON r.id = a.role_id WHERE a.id = ?", (aid,))
+        return bool(r and r["n"] == "Admin")
+
     def role_id(self, name: str) -> int:
         r = self.one("SELECT id FROM roles WHERE name = ?", (name,))
         if not r:
@@ -232,6 +268,8 @@ class Engine:
         username = username.strip().lstrip("@")
         if not username or not username.replace("_", "").replace(".", "").isalnum():
             raise ValueError("Username: letters, digits, _ and . only")
+        if role == "Admin" and self.session is not None and not self.session.is_admin:
+            raise ValueError("Only an admin can create admin accounts")
         if password is not None and len(password) < 8:
             raise ValueError("Password must be at least 8 characters")
         if self.one("SELECT 1 FROM accounts WHERE username = ?", (username,)):
@@ -294,6 +332,10 @@ class Engine:
     # ---------------------------------------------------------------- remote API (PC clients)
     def api_login(self, username: str, password: str, device: str = "pc_client") -> dict:
         """Remote sign-in for PC traders; returns a bearer token (only its hash is stored)."""
+        row = self.one("SELECT r.name role FROM accounts a JOIN roles r ON r.id = a.role_id WHERE a.username = ?",
+                       (username.strip().lstrip("@"),))
+        if row and row["role"] == "Admin":
+            raise AuthError("Admin accounts sign in on the server PC only")
         saved = self.session
         try:
             s = self.login(username, password)
@@ -350,6 +392,9 @@ class Engine:
         return out
 
     def api_signals(self, aid: int, limit: int = 200) -> list[dict]:
+        sess = self._session_for(self.one("SELECT * FROM accounts WHERE id = ?", (aid,)))
+        if not (sess.can("signals.view") or sess.can("pc.panel.signals")):
+            raise PermissionError("You do not have permission to view signals")
         r = self.restrictions(aid)
         delay = int(r.get("signal_delay_s") or 0)
         cutoff = (dt.datetime.now(UTC) - dt.timedelta(seconds=delay)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -369,6 +414,9 @@ class Engine:
         return out
 
     def api_save_autotrade(self, aid: int, data: dict) -> None:
+        sess = self._session_for(self.one("SELECT * FROM accounts WHERE id = ?", (aid,)))
+        if not (sess.can("autotrade.mt5_pc") or sess.can("autotrade.exchange")):
+            raise PermissionError("Auto-trade is not allowed for this account")
         cap = float(self.restrictions(aid).get("autotrade_risk_cap_pct") or 10)
         risk = min(float(data.get("risk_pct", 1.0)), cap, float(self.setting("limit.max_risk_per_trade_pct", "10") or 10))
         self.x("UPDATE autotrade_profiles SET enabled = ?, risk_pct = ?, max_open_trades = ?, min_score = ?, paused = ?, "
@@ -377,6 +425,9 @@ class Engine:
         self.audit("autotrade settings", self._uname(aid))
 
     def api_report_order(self, aid: int, d: dict) -> None:
+        sess = self._session_for(self.one("SELECT * FROM accounts WHERE id = ?", (aid,)))
+        if not (sess.can("autotrade.mt5_pc") or sess.can("autotrade.exchange")):
+            raise PermissionError("Auto-trade is not allowed for this account")
         try:
             self.x("INSERT INTO orders (signal_id, account_id, venue, mode, symbol, side, volume, price, status, broker_ref, error) "
                    "VALUES (?, ?, 'mt5_pc_client', ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -442,6 +493,8 @@ class Engine:
         if not row:
             raise ValueError("This code is not valid, used up, revoked or expired")
         role = self.one("SELECT name FROM roles WHERE id = ?", (row["role_id"],))["name"]
+        if role == "Admin":
+            raise ValueError("Access codes cannot create admin accounts")
         status = "active" if row["auto_approve"] else "pending"
         aid = self.create_account(username, display, role, password, status=status, code_id=row["id"])
         self.x("INSERT INTO access_code_uses (code_id, account_id) VALUES (?, ?)", (row["id"], aid))
@@ -492,6 +545,8 @@ class Engine:
         self.emit("users")
 
     def set_role(self, aid: int, role: str) -> None:
+        if role != "Admin" and self._is_admin_account(aid) and self._admin_count(exclude_id=aid) == 0:
+            raise ValueError("Keep at least one active admin: create another admin first")
         self.x("UPDATE accounts SET role_id = ? WHERE id = ?", (self.role_id(role), aid))
         self.audit("change role", self._uname(aid), role)
         self.emit("users")
@@ -499,6 +554,8 @@ class Engine:
     def set_status(self, aid: int, status: str, reason: str = "") -> None:
         if self.session and aid == self.session.account_id and status != "active":
             raise ValueError("You cannot block your own account")
+        if status != "active" and self._is_admin_account(aid) and self._admin_count(exclude_id=aid) == 0:
+            raise ValueError("Keep at least one active admin: create another admin first")
         self.x("UPDATE accounts SET status = ?, status_reason = ? WHERE id = ?", (status, reason or None, aid))
         if status == "banned":
             self.x("UPDATE exchange_connections SET status = 'revoked' WHERE account_id = ?", (aid,))
@@ -526,6 +583,8 @@ class Engine:
     def delete_user(self, aid: int) -> None:
         if self.session and aid == self.session.account_id:
             raise ValueError("You cannot delete your own account")
+        if self._is_admin_account(aid) and self._admin_count(exclude_id=aid) == 0:
+            raise ValueError("Keep at least one active admin: create another admin first")
         name = self._uname(aid)
         self.x("DELETE FROM accounts WHERE id = ?", (aid,))
         self.audit("delete account and keys", name)
@@ -574,7 +633,7 @@ class Engine:
         self.set_restriction(aid, "max_devices", str(max_devices))
         for p in ("signals", "strategies", "models"):
             self.x("INSERT INTO account_permission_overrides (account_id, permission_key, allowed) VALUES (?, ?, ?) "
-                   "ON CONFLICT DO UPDATE SET allowed = excluded.allowed", (aid, f"pc.panel.{p}", int(p in panels)))
+                   "ON CONFLICT (account_id, permission_key) DO UPDATE SET allowed = excluded.allowed", (aid, f"pc.panel.{p}", int(p in panels)))
         return self.issue_login_code(aid, "pc_access")
 
     # ---------------------------------------------------------------- roles
@@ -605,6 +664,8 @@ class Engine:
     # ---------------------------------------------------------------- access codes
     def generate_code(self, label: str, role: str, uses: int, days: int, auto_approve: bool = True,
                       plan_id: int | None = None, strategies: list[str] | None = None, crypto_panel: bool = True) -> str:
+        if role == "Admin":
+            raise ValueError("Access codes cannot create admin accounts")
         code = security.new_access_code()
         exp = (dt.datetime.now(UTC) + dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.x("INSERT INTO access_codes (code_hash, code_enc, label, role_id, max_uses, expires_at, auto_approve, "

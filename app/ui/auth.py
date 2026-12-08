@@ -55,30 +55,6 @@ class _Base(QDialog):
         self.err.show()
 
 
-class SetupDialog(_Base):
-    """First run: create the admin account."""
-
-    def __init__(self, eng: Engine):
-        super().__init__(tr("Welcome to PSB"), tr("First run: create the admin account. Keep this password safe."))
-        self.eng = eng
-        self.u = self.field(tr("Admin username"))
-        self.u.setText("admin")
-        self.n = self.field(tr("Display name"), ltr=False)
-        self.p1 = self.field(tr("Password (8+ characters)"), True)
-        self.p2 = self.field(tr("Repeat password"), True)
-        self.lay.addWidget(self.err)
-        self.lay.addWidget(W.button(tr("Create admin and continue"), "check", "Primary", self.ok))
-
-    def ok(self):
-        if self.p1.text() != self.p2.text():
-            return self.fail("Passwords do not match")
-        try:
-            self.eng.create_account(self.u.text(), self.n.text() or self.u.text(), "Admin", self.p1.text())
-        except ValueError as e:
-            return self.fail(str(e))
-        self.accept()
-
-
 class LoginDialog(_Base):
     def __init__(self, eng: Engine, on_lang=None):
         super().__init__(tr("Sign in"), tr("Admin and PC traders sign in here."))
@@ -208,8 +184,17 @@ def sign_in(eng: Engine, on_lang) -> bool:
         ch = ChooseRoleDialog()
         if ch.exec() != QDialog.Accepted:
             return False
-        if ch.choice == "admin" and SetupDialog(eng).exec() != QDialog.Accepted:
-            return False
+        if ch.choice == "admin":
+            try:
+                user, password = eng.bootstrap_default_admin()
+            except ValueError as e:
+                W.info(None, tr("Welcome to PSB"), str(e), error=True)
+                return False
+            W.info(None, tr("Default admin created"),
+                   tr("Admin sign-up is disabled. A default admin account was created in the database:") +
+                   f"\n\n{tr('Username')}: {user}\n{tr('Password')}: {password}\n\n" +
+                   tr("Sign in with it now; you must set a new password. Then create your own admin in Users "
+                      "and delete this default account."))
     while True:
         d = LoginDialog(eng, on_lang)
         r = d.exec()

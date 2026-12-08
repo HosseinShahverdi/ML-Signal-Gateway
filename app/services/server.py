@@ -154,6 +154,8 @@ class GatewayServer:
                           (__import__("hashlib").sha256(token.encode()).hexdigest(),))
                     return {"code": 200}
                 return {"code": 404, "error": "not found"}
+            except PermissionError as e:
+                return {"code": 403, "error": str(e)}
             except AuthError as e:
                 return {"code": 401, "error": str(e)}
             except (ValueError, KeyError, TypeError) as e:

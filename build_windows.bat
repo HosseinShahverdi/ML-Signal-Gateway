@@ -4,3 +4,11 @@ cd /d %~dp0
 pip install -r requirements-dev.txt
 pyinstaller --noconfirm --windowed --name PSB --icon app\assets\logo.ico --add-data "app\assets;app\assets" --add-data "db;db" --collect-submodules sklearn --hidden-import sklearn.utils._typedefs gateway.py
 echo Done: dist\PSB\PSB.exe
+
+for /f %%v in ('python -c "from app.core.engine import VERSION; print(VERSION)"') do set VER=%%v
+if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" (
+  "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DMyAppVersion=%VER% installer.iss
+  echo Installer: dist\PSB-Gateway-Setup-%VER%.exe
+) else (
+  echo Inno Setup 6 not found - skipped the installer ^(the exe folder is in dist\PSB^).
+)

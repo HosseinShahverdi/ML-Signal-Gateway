@@ -38,14 +38,25 @@ jobs:
           if (-not $v -or $v -eq "${{ github.ref_name }}") { $v = "0.0.0-dev" }
           Compress-Archive -Path dist\PSB\* -DestinationPath "PSB-Gateway-Windows-$v.zip"
           (Get-FileHash "PSB-Gateway-Windows-$v.zip" -Algorithm SHA256).Hash.ToLower() + "  PSB-Gateway-Windows-$v.zip" | Out-File -Encoding ascii SHA256SUMS.txt
+      - name: Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          if (-not $v -or $v -eq "${{ github.ref_name }}") { $v = "0.0.0-dev" }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=$v installer.iss
+          $exe = "dist\PSB-Gateway-Setup-$v.exe"
+          (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() + "  PSB-Gateway-Setup-$v.exe" | Out-File -Append -Encoding ascii SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
             PSB-Gateway-Windows-*.zip
+            dist/PSB-Gateway-Setup-*.exe
             SHA256SUMS.txt
           generate_release_notes: true
       - uses: actions/upload-artifact@v4
         with:
           name: PSB-Gateway-Windows
-          path: PSB-Gateway-Windows-*.zip
+          path: |
+            PSB-Gateway-Windows-*.zip
+            dist/PSB-Gateway-Setup-*.exe
