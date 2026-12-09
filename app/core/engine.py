@@ -29,7 +29,7 @@ from .pipeline import Alert, Gateway, StrategyDef
 from .scoring import ScoreBreakdown, band_for, should_execute
 from .status import EntryType, ExpiryRule, PriceMonitor, Status, TrackedSignal, r_multiple
 
-VERSION = "1.1.0"
+VERSION = "0.1.0"
 UTC = dt.timezone.utc
 
 DEFAULT_SETTINGS = {
@@ -1437,3 +1437,4 @@ class _ModelCache:
             model = joblib.load(r["artifact_path"])
         self._cache[key] = model
         return model
+
