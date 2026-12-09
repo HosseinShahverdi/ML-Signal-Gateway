@@ -1,81 +1,45 @@
-# PSB — ML Signal Gateway (Windows program, v1.1.0)
+# PSB - ML Signal Gateway (v0.1.0)
 
-Windows desktop program for **PSB Enterprise**, built from `docs/ML_Signal_Gateway_Brief_v5.pdf`.
-One program, two roles:
+Windows client + central server for PSB Enterprise.
+Version line: 0.x = early development. v1.0.0 / v1.1.0 were prototypes.
 
-- **Admin PC** — runs the PSB server: receives TradingView alerts, scores them 1–100, publishes every
-  signal, tracks its status from live prices, executes on MT5 (Forex) and members' exchange keys (crypto),
-  and manages users, codes, plans, payments, news, legal texts, models and settings.
-- **PC trader** — the same program on another PC, signed in to the admin's server with a restricted
-  account. Sees only the panels the admin allows and auto-trades on **their own** MT5.
+## Architecture
+- Server (cPanel: PHP + MySQL) is the system of record. Accounts, roles, signals, strategies,
+  plans, invoices and settings live in MySQL (db/install_mysql.sql). A PHP JSON API (Stage 2)
+  serves the clients and receives the TradingView webhook.
+- Windows client (PySide6): Admin console + restricted trader client. Stores NOTHING critical
+  locally; only a read-only signals cache for offline mode (with an offline banner).
+- MT5 always executes on the trader's own PC (MetaTrader terminal must be open).
+- Telegram: delivery infrastructure prepared (signal_deliveries, telegram_links); worker disabled
+  until a non-Iran host is available.
+- Payments: invoices + manual admin confirmation now; automatic verification via a payment
+  gateway adapter later.
 
-The Android app is Phase 2 (see `docs/UPDATES.md` for the shared update channel).
+## Stage status
+- v0.1.0 (current): MySQL schema + first-admin bootstrap + pinned dependencies.
+- Stage 2: PHP API (auth/RBAC, signals, webhook, strategies, users, plans, invoices, settings).
+- Stage 3: client on the API + offline signals cache.
+- Stage 4: MT5 wiring, Telegram worker, payment gateway.
 
-Test guide (Persian): `docs/PSB_Test_Guide_FA.pdf`.
+## Server setup (once)
+1. cPanel -> MySQL Databases: create DB + user, grant all privileges.
+2. phpMyAdmin -> select DB -> Import db/install_mysql.sql.
+3. Upload server/setup.php to public_html and set the four DB credentials at the top.
+4. Open https://YOUR-DOMAIN/setup.php, create the first admin, then DELETE setup.php.
 
-## Install and run
+## Client install / run
+    pip install -r requirements.txt
+    python -mapp
+Prebuilt installer: Releases -> PSB-Gateway-Setup-0.1.0.exe.
+numpy is pinned <2 (NumPy 2.x breaks pyarrow / scikit-learn builds).
 
-```bat
-pip install -r requirements.txt
-python -m app            :: or double-click run.bat
-```
+## Admin and roles
+- No admin sign-up. First admin only via server/setup.php; further admins created in Users.
+- The last active admin cannot be deleted, demoted or suspended.
+- Non-admins never see admin panels; every API call is permission-checked server-side.
 
-First run asks how the PC is used: **Admin** or **PC trader** (enter the admin's server address,
-username and the one-time code the admin gave you).
+## Updates
+GitHub Releases, SHA-256 verified, in-app updater. Release by tagging v0.x.y.
 
-**Admin sign-up is disabled.** Choosing Admin seeds a default admin in the database
-(`admin` / `PSB-Admin-2026`; override with `PSB_ADMIN_USER` / `PSB_ADMIN_PASSWORD` before first start).
-Sign in with it, set a new password (forced), create your own admin in **Users**, then delete the
-default account. Admins can also be defined directly in the database on the server PC:
-`python tools/make_admin.py --username boss --password "..."`. The last active admin can never be
-deleted, demoted or suspended, access codes can never create admins, and admins cannot sign in
-remotely (server PC only).
-
-Data lives in `%APPDATA%\PSB\MLSignalGateway` (encrypted database, models, datasets, backups).
-Use `--data DIR` for a separate test folder.
-
-Windows build: `build_windows.bat` → `dist\PSB\PSB.exe`. Pushing a tag `vX.Y.Z` builds the Windows zip
-in GitHub Actions and publishes a Release, which the in-app updater installs.
-
-Tests: `python -m pytest -q` (39 tests, including HTTP webhook → signal → status → order end to end).
-
-## What is real now
-
-| Area | How it works |
-|---|---|
-| Database | `db/install.sql` (51 tables, 7 views, 11 triggers, 20 named queries) on SQLite. Every screen reads and writes it; nothing is mock data. A fresh install starts empty |
-| Encryption | AES-256-GCM for every secret column and secret setting; data key wrapped by a master key protected with Windows DPAPI; Argon2id passwords; key rotation re-encrypts everything; encrypted backups |
-| Sign-in and roles | First-run admin setup, sign-in with lockout, one-time login codes (reset / new device / PC access), forced password change, join with access code (typed, no QR), editable role permissions, per-user restrictions |
-| Webhook server | Built-in HTTP server: `POST /webhook` (TradingView), `POST /predict`, `GET /health`, and `/api/*` for PC traders. Secret in body or HMAC header, de-duplication, validation |
-| Signals | Score from the strategy's ACTIVE model (or a labelled baseline), risk-flag penalties capped at −15, always published, status machine (waiting → in trade → TP / SL, expired, cancelled), survives restarts |
-| Prices | Binance public prices for crypto (no key needed), MT5 ticks for Forex; a demo feed exists only for testing and is labelled in the top bar |
-| Execution | PAPER (recorded fills) → DEMO → LIVE (typed confirmation). MT5 orders via the MetaTrader5 package; exchange orders via Binance / Bybit adapters (testnet in DEMO); limits, kill switch, no duplicate orders |
-| Strategies | Create, edit, version, export / import JSON, test alert (real HTTP to the server), activate only after style + test alert, signal simulator |
-| Training | Excel / CSV upload, editable column roles, 7 modules, time-ordered split, calibration, metrics, band win rates; trained models are registered (SHADOW → ACTIVE), exportable (.zip, ONNX) |
-| Telegram | Signal posts with your template, test connection, payment bot (`/plans /link /status /pay /renew`, long polling — no public URL needed) |
-| Payments | Invoices with unique amounts, TRC20 (TronGrid) / BEP20 (BscScan) chain watcher every 60 s, manual paid / cancel, subscriptions start automatically |
-| Exchanges | Enable per exchange (only Ready adapters), upload API docs, key guide EN/FA, key permission test (withdraw-enabled keys refused) |
-| Updates | Settings > Updates: checks GitHub Releases, verifies SHA-256, installs after closing and restarts |
-| UI | Light / dark, English / Persian RTL, Persian digits, Jalali dates, compact tokens, Lucide icons, animated PSB logo intro |
-
-## Needs your accounts to go live
-
-The code for these is in place, but they only work with your own credentials:
-TradingView alerts need the server reachable from the internet (router port-forward, a VPS, or a tunnel)
-and its address in Settings > Connections; MT5 needs the terminal installed and logged in; Telegram needs
-bot tokens; payments need your receiving addresses (and a BscScan key for BEP20); exchange trading needs
-member keys; updates from this private repo need a GitHub token with read access.
-
-## Layout
-
-```
-app/core/       engine (back end), db, security, scoring, status machine, pipeline, ml, i18n, theme
-app/services/   HTTP server + API, price feed, MT5, Telegram, payments, exchanges, updater, remote client
-app/ui/         shell, sign-in dialogs, splash, widgets, screens/
-db/install.sql  schema v6
-tests/          pytest suite
-docs/           brief, test guide, update design
-```
-
-Legal note from the brief: running a signal service and trading on members' accounts can be regulated in
-some countries. Review this before opening the service to others. This is not legal advice.
+## Security
+Keep the repository private for commercial distribution. No secrets are committed.
