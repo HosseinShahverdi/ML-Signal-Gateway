@@ -13,3 +13,5 @@ master.key
 .env
 .venv/
 venv/
+
+server/config.php
