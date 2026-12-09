@@ -25,4 +25,3 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 <?php if($msg)echo '<p style="color:red">'.htmlspecialchars($msg).'</p>';?>
 <form method="post"><p>Username <input name="username" required></p><p>Password <input name="password" type="password" required></p><button>Create admin</button></form>
 <p>After submitting, DELETE setup.php from the server.</p>
-Explain
