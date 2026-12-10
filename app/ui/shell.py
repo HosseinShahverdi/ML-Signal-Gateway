@@ -128,6 +128,12 @@ class MainWindow(QMainWindow):
             self.banner.setText(tr("Restricted client: you can use the panels your admin allowed. "
                                    "Your MT5 login stays on this PC."))
             self.banner.setVisible(True)
+        if getattr(self.eng, "offline", False):
+            self.banner.setText(tr("Offline: not connected to the server. Showing cached signals."))
+            self.banner.setVisible(True)
+        self._off_timer = QTimer(self)
+        self._off_timer.timeout.connect(self._refresh_offline)
+        self._off_timer.start(3000)
         right.addWidget(self.banner)
         self.stack = QStackedWidget()
         right.addWidget(self.stack, 1)
@@ -135,6 +141,14 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
         self.eng.subscribe(self._on_change)
         self.go(self.current)
+
+    def _refresh_offline(self) -> None:
+        off = getattr(self.eng, "offline", False)
+        if off and not self.client_mode:
+            self.banner.setText(tr("Offline: not connected to the server. Showing cached signals."))
+            self.banner.setVisible(True)
+        elif not off and not self.client_mode:
+            self.banner.setVisible(False)
 
     def _sidebar(self) -> QFrame:
         sb = QFrame()

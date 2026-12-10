@@ -47,11 +47,18 @@ def main(argv: list[str] | None = None) -> int:
         from .tools.screens import capture_all
         return capture_all(app, Path(args.screenshots), lang=args.lang or "en", theme=args.theme or "dark")
 
-    from .core.engine import VERSION, Engine
+    from .core.engine import VERSION
+    from .core.connection import api_url
+    from .core.remote_engine import RemoteEngine
     from .ui import auth
     from .ui.shell import MainWindow, apply_appearance
 
-    eng = Engine()
+    url = api_url()
+    if not url:
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.critical(None, "PSB", "No server configured. Set api_url in connection.json next to the program.")
+        return 1
+    eng = RemoteEngine(url)
     if args.lang:
         eng.set_setting("ui.lang", args.lang, log=False)
     if args.theme:
@@ -68,11 +75,8 @@ def main(argv: list[str] | None = None) -> int:
             app.quit()
             return
         from .services.hub import Services
-        is_admin = eng.session.is_admin and eng.remote is None
-        svc = Services(eng, admin=is_admin)
-        if not is_admin:
-            from .services.remote import ClientData, LocalClient
-            svc.client = ClientData(eng, eng.remote or LocalClient(eng), svc.mt5)
+        # Always-online: no local server / feed / paybot. MT5 (if configured) stays on this PC.
+        svc = Services(eng, admin=False)
         svc.start()
         win = MainWindow(eng, svc)
         state["win"], state["svc"] = win, svc

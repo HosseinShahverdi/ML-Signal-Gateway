@@ -1,6 +1,6 @@
 <?php
-// PSB ML Signal Gateway - central JSON API (Stage 2). PHP 7.4+/8.x, PDO MySQL.
-// Deploy: put config.php + api.php in a web folder (e.g. public_html/psb/). Call api.php?action=...
+// PSB ML Signal Gateway - central JSON API. PHP 7.4+/8.x, PDO MySQL.
+// Deploy: config.php + api.php in a web folder (e.g. public_html/psb/). Call api.php?action=...
 declare(strict_types=1);
 require __DIR__.'/config.php';
 header('Content-Type: application/json; charset=utf-8');
@@ -73,6 +73,14 @@ case 'me':
   [$acc,$pm]=auth($pdo);
   out(['account'=>['id'=>(int)$acc['id'],'username'=>$acc['username'],'role_id'=>(int)$acc['role_id'],
         'must_change_password'=>(int)$acc['must_change_password']],'permissions'=>$pm]);
+case 'password':
+  [$acc,$pm]=auth($pdo);
+  $new=(string)($in['new']??''); $old=(string)($in['old']??'');
+  if(strlen($new)<8) fail('password must be at least 8 characters',400);
+  if(!$acc['must_change_password'] && !password_verify($old,(string)$acc['password_hash'])) fail('current password wrong',403);
+  q($pdo,"UPDATE accounts SET password_hash=?,must_change_password=0 WHERE id=?",[password_hash($new,PASSWORD_ARGON2ID),$acc['id']]);
+  audit($pdo,'@'.$acc['username'],'password_change');
+  out(['ok'=>true]);
 case 'signals':
   [$acc,$pm]=auth($pdo); need($pm,'signals.view');
   $lim=min(500,max(1,(int)($_GET['limit']??200)));

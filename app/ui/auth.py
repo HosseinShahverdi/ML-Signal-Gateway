@@ -1,4 +1,4 @@
-"""Sign-in, first-run setup, join with access code, forced password change."""
+"""Sign-in against the central server. No local accounts, no server-address prompt."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -8,7 +8,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QVBoxLayout
 
 from ..core import tokens as T
-from ..core.engine import AuthError, Engine
+from ..core.api import ApiError
 from ..core.i18n import tr
 from . import widgets as W
 
@@ -56,21 +56,14 @@ class _Base(QDialog):
 
 
 class LoginDialog(_Base):
-    def __init__(self, eng: Engine, on_lang=None):
-        super().__init__(tr("Sign in"), tr("Admin and PC traders sign in here."))
+    def __init__(self, eng, on_lang=None):
+        super().__init__(tr("Sign in"), tr("Sign in to your PSB server."))
         self.eng = eng
-        self.server = self.field(tr("PSB server address (PC traders; empty on the admin PC)"))
-        self.server.setPlaceholderText("203.0.113.25:8765")
-        self.server.setText(eng.setting("client.server_url"))
-        self.server.parentWidget().setVisible(bool(eng.setting("client.server_url")) or not eng.has_admin())
         self.u = self.field(tr("Username"))
-        self.p = self.field(tr("Password or one-time login code"), True)
+        self.p = self.field(tr("Password"), True)
         self.p.returnPressed.connect(self.ok)
         self.lay.addWidget(self.err)
         self.lay.addWidget(W.button(tr("Sign in"), "log-out", "Primary", self.ok))
-        self.lay.addWidget(W.button(tr("Join with an access code"), "key-round", "Ghost", self.join))
-        self.lay.addWidget(W.button(tr("Connect to a PSB server"), "wifi", "Ghost",
-                                    lambda: self.server.parentWidget().setVisible(True)))
         if on_lang:
             seg = W.Segmented(["en", "fa"], eng.setting("ui.lang", "en"), labels=["EN", "فا"])
             seg.changed.connect(lambda l: (on_lang(l), self.done(2)))
@@ -78,70 +71,18 @@ class LoginDialog(_Base):
         self.u.setFocus()
 
     def ok(self):
-        url = self.server.text().strip()
-        if url:
-            from ..services.net import NetError
-            from ..services.remote import RemoteClient
-            from ..core.engine import Session
-            cli = RemoteClient(url)
-            try:
-                r = cli.login(self.u.text().strip(), self.p.text())
-            except NetError as e:
-                return self.fail(str(e))
-            a = r["account"]
-            self.eng.remote = cli
-            self.eng.session = Session(a["id"], a["username"], a["display_name"], a["role"], set(r["permissions"]))
-            self.eng.set_setting("client.server_url", url, log=False)
-            self.must_change = r.get("must_change_password", False)
-            return self.accept()
         try:
-            self.eng.login(self.u.text(), self.p.text())
-        except AuthError as e:
+            r = self.eng.api.login(self.u.text().strip(), self.p.text())
+        except ApiError as e:
             return self.fail(str(e))
-        self.eng.remote = None
-        self.must_change = self.eng.must_change_password()
-        self.accept()
-
-    def join(self):
-        if self.server.text().strip():
-            return self.fail("Joining with a code is done on the admin PC or in the mobile app. Ask your admin for "
-                             "a username and one-time code.")
-        d = JoinDialog(self.eng)
-        if d.exec() == QDialog.Accepted:
-            self.u.setText(d.username)
-            self.fail("Account created. Sign in now." if d.status == "active" else
-                      "Account created. Wait for the admin to approve it, then sign in.")
-            self.err.setStyleSheet(f"color:{T.SUCCESS};")
-
-
-class JoinDialog(_Base):
-    def __init__(self, eng: Engine):
-        super().__init__(tr("Join with an access code"), tr("Type the code your admin gave you, e.g. 7KQ-4M9-X2P."))
-        self.eng = eng
-        self.c = self.field(tr("Access code"))
-        self.u = self.field(tr("Choose a username"))
-        self.n = self.field(tr("Display name"), ltr=False)
-        self.p1 = self.field(tr("Password (8+ characters)"), True)
-        self.p2 = self.field(tr("Repeat password"), True)
-        self.lay.addWidget(self.err)
-        self.lay.addWidget(W.button(tr("Create account"), "check", "Primary", self.ok))
-        self.status, self.username = "", ""
-
-    def ok(self):
-        if self.p1.text() != self.p2.text():
-            return self.fail("Passwords do not match")
-        try:
-            self.status = self.eng.join_with_code(self.c.text(), self.u.text(), self.n.text(), self.p1.text())
-        except ValueError as e:
-            return self.fail(str(e))
-        self.username = self.u.text().strip()
+        self.eng.apply_login(r)
+        self.must_change = self.eng.must_change
         self.accept()
 
 
 class ChangePasswordDialog(_Base):
-    def __init__(self, eng: Engine, forced: bool = True):
-        super().__init__(tr("Set a new password"), tr("You signed in with a one-time code. Choose a new password.")
-                         if forced else "")
+    def __init__(self, eng, forced: bool = True):
+        super().__init__(tr("Set a new password"), tr("Choose a new password.") if forced else "")
         self.eng = eng
         self.old = None if forced else self.field(tr("Current password"), True)
         self.p1 = self.field(tr("New password (8+ characters)"), True)
@@ -154,61 +95,23 @@ class ChangePasswordDialog(_Base):
             return self.fail("Passwords do not match")
         old = None if self.old is None else self.old.text()
         try:
-            if getattr(self.eng, "remote", None):
-                self.eng.remote.change_password(self.p1.text(), old)
-            else:
-                self.eng.change_password(self.p1.text(), old)
+            self.eng.change_password(self.p1.text(), old)
         except Exception as e:  # noqa: BLE001
             return self.fail(str(e))
         self.accept()
 
 
-class ChooseRoleDialog(_Base):
-    """First run on a new PC: admin server, or a PC trader connecting to an admin's server."""
-
-    def __init__(self):
-        super().__init__(tr("Welcome to PSB"), tr("How will this PC be used?"))
-        self.choice = None
-        self.lay.addWidget(W.button(tr("Admin: this PC runs the PSB server"), "shield", "Primary", lambda: self._pick("admin")))
-        self.lay.addWidget(W.button(tr("PC trader: connect to my admin's PSB server"), "monitor", "",
-                                    lambda: self._pick("client")))
-
-    def _pick(self, c):
-        self.choice = c
-        self.accept()
-
-
-def sign_in(eng: Engine, on_lang) -> bool:
-    """Runs setup (first run), login and forced password change. Returns False if cancelled."""
-    if not eng.has_admin() and not eng.setting("client.server_url"):
-        ch = ChooseRoleDialog()
-        if ch.exec() != QDialog.Accepted:
-            return False
-        if ch.choice == "admin":
-            try:
-                user, password = eng.bootstrap_default_admin()
-            except ValueError as e:
-                W.info(None, tr("Welcome to PSB"), str(e), error=True)
-                return False
-            W.info(None, tr("Default admin created"),
-                   tr("Admin sign-up is disabled. A default admin account was created in the database:") +
-                   f"\n\n{tr('Username')}: {user}\n{tr('Password')}: {password}\n\n" +
-                   tr("Sign in with it now; you must set a new password. Then create your own admin in Users "
-                      "and delete this default account."))
+def sign_in(eng, on_lang) -> bool:
     while True:
         d = LoginDialog(eng, on_lang)
         r = d.exec()
-        if r == 2:      # language changed: rebuild the dialog in the new language
+        if r == 2:
             continue
         if r != QDialog.Accepted:
             return False
         break
     if getattr(d, "must_change", False):
         if ChangePasswordDialog(eng).exec() != QDialog.Accepted:
-            if getattr(eng, "remote", None):
-                eng.remote.logout()
-                eng.session = None
-            else:
-                eng.logout()
+            eng.logout()
             return False
     return True
