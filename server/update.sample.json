@@ -1,0 +1,7 @@
+{
+  "version": "0.2.1",
+  "name": "PSB-Gateway-Windows-0.2.1.zip",
+  "url": "https://YOUR-HOST/psb/PSB-Gateway-Windows-0.2.1.zip",
+  "sha256": "PASTE_SHA256_OF_THE_ZIP",
+  "notes": "What changed in this release."
+}

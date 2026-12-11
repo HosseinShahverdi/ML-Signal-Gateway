@@ -17,7 +17,13 @@ class _Monitor:
 
 
 class RemoteEngine:
+    DEFAULTS = {"update.repo": "HosseinShahverdi/ML-Signal-Gateway", "update.url": "",
+                "update.auto_check": "1", "server.port": "8765", "server.public_url": "",
+                "ui.lang": "en", "mode": "paper"}
+
     def __init__(self, api_url: str):
+        self.dir = Path(os.environ.get("PSB_DATA_DIR", Path.home() / ".psb"))
+        self.dir.mkdir(parents=True, exist_ok=True)
         self.api = ApiClient(api_url)
         self.session = None
         self.remote = None
@@ -39,11 +45,18 @@ class RemoteEngine:
     def setting(self, k, d=None):
         if k in self._prefs: return self._prefs[k]
         if k in self._remote_settings: return self._remote_settings[k]
+        if d is None: d = self.DEFAULTS.get(k)
         return d
+    def audit(self, action, target="", detail=""):
+        pass
     def flag(self, k, d=False):
         v = self.setting(k, "1" if d else "0")
         return str(v) in ("1", "true", "True")
-    def secret(self, k, d=""): return d
+    def secret(self, k, d=""): return self._prefs.get("secret:" + k, d)
+    def set_secret(self, k, v):
+        self._prefs["secret:" + k] = v
+        try: self._prefs_path().write_text(json.dumps(self._prefs), encoding="utf-8")
+        except Exception: pass
     def set_setting(self, k, v, log=False):
         self._prefs[k] = v
         try: self._prefs_path().write_text(json.dumps(self._prefs), encoding="utf-8")

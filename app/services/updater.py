@@ -42,7 +42,22 @@ class Updater:
         return h
 
     def check(self) -> dict:
-        """Returns {'available': bool, 'version', 'notes', 'asset'}."""
+        """Returns {'available': bool, 'version', 'notes', 'asset'}.
+
+        If the admin set an update manifest URL (Settings > Updates), it is used instead of GitHub.
+        Manifest JSON: {"version","url","sha256","notes","name"}.
+        """
+        man_url = (self.eng.setting("update.url") or "").strip()
+        if man_url:
+            man = get(man_url, timeout=15)
+            ver = str(man.get("version", "0"))
+            self.latest = {"available": parse_version(ver) > parse_version(self.current),
+                           "version": ver.lstrip("v"), "notes": man.get("notes", ""),
+                           "asset": {"name": man.get("name", "PSB-Gateway-Windows-%s.zip" % ver.lstrip("v")),
+                                     "url": man["url"]},
+                           "sums": None, "manifest_sha": man.get("sha256"), "zipball": man["url"]}
+            self.eng.set_setting("update.last_check", f"{ver} available" if self.latest["available"] else "up to date", log=False)
+            return self.latest
         repo = self.eng.setting("update.repo")
         try:
             rel = get(API.format(repo=repo), headers=self._headers(), timeout=10)
@@ -69,6 +84,15 @@ class Updater:
             self.check()
         info = self.latest
         folder = self.eng.dir / "updates"
+        folder.mkdir(parents=True, exist_ok=True)
+        if info.get("manifest_sha"):
+            path = folder / info["asset"]["name"]
+            path.write_bytes(request("GET", info["asset"]["url"], timeout=300, raw=True))
+            got = hashlib.sha256(path.read_bytes()).hexdigest()
+            if got.lower() != str(info["manifest_sha"]).lower():
+                path.unlink()
+                raise NetError("Checksum mismatch: the download was discarded")
+            return path
         if getattr(sys, "frozen", False):
             if not info["asset"]:
                 raise NetError("The release has no Windows package")

@@ -29,7 +29,7 @@ jobs:
       - name: Build
         run: >
           pyinstaller --noconfirm --windowed --name PSB --icon app\assets\logo.ico
-          --add-data "app\assets;app\assets" --add-data "db;db"
+          --add-data "app\assets;app\assets" --add-data "db;db" --add-data "connection.json;."
           --collect-submodules sklearn --hidden-import sklearn.utils._typedefs gateway.py
       - name: Package
         shell: pwsh

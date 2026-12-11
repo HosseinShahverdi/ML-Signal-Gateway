@@ -352,13 +352,17 @@ class SettingsScreen(Screen):
         self.up_state = W.label("", "Small", wrap_=True)
         self.repo = QLineEdit(e.setting("update.repo"))
         self.repo.setLayoutDirection(Qt.LeftToRight)
+        self.uurl = QLineEdit(e.setting("update.url"))
+        self.uurl.setLayoutDirection(Qt.LeftToRight)
+        self.uurl.setPlaceholderText(tr("optional: https://your-host/psb/update.json (overrides GitHub)"))
         self.utoken = QLineEdit()
         self.utoken.setEchoMode(QLineEdit.Password)
         self.utoken.setPlaceholderText(tr("unchanged") if e.secret("update.token") else tr("GitHub token (read access)"))
         self.utoken.setLayoutDirection(Qt.LeftToRight)
         self.install_btn = W.button(tr("Download and install"), "download", "Primary", self._install)
         self.install_btn.setEnabled(False)
-        up.add(W.kv_grid([("Current version", f"v{VERSION}"), ("Repository", self.repo), ("Token", self.utoken)], key_w=110),
+        up.add(W.kv_grid([("Current version", f"v{VERSION}"), ("Repository", self.repo),
+                          ("Manifest URL", self.uurl), ("Token", self.utoken)], key_w=110),
                W.toggle_row(tr("Check for updates at start"), e.flag("update.auto_check"),
                             lambda v: e.set_setting("update.auto_check", v)),
                W.hbox(W.button(tr("Save"), "download", on_click=self._save_update),
@@ -366,6 +370,14 @@ class SettingsScreen(Screen):
                self.up_state,
                W.muted(tr("Updates come from GitHub Releases, are verified with SHA-256 and installed after the program "
                           "closes; it then restarts. Your data folder is never touched.")))
+        sv = W.Card(tr("Server connection"), "globe")
+        from ...core import connection as _conn
+        self.srv = QLineEdit(_conn.api_url())
+        self.srv.setLayoutDirection(Qt.LeftToRight)
+        self.srv.setPlaceholderText("https://your-host/psb/api.php")
+        sv.add(W.kv_grid([("API URL", self.srv)], key_w=110),
+               W.hbox(W.button(tr("Save server"), "check", "Primary", self._save_server), "stretch"),
+               W.muted(tr("The client always talks to this central server. Saved on this PC; no local database.")))
         self.audit = W.Card(tr("Audit log"), "terminal", W.label(tr("append-only"), "Muted"))
         self.audit_txt = QPlainTextEdit()
         self.audit_txt.setObjectName("Mono")
@@ -373,7 +385,7 @@ class SettingsScreen(Screen):
         self.audit_txt.setLayoutDirection(Qt.LeftToRight)
         self.audit_txt.setLineWrapMode(QPlainTextEdit.NoWrap)
         self.audit.add(self.audit_txt)
-        g.add(2, up, self.audit)
+        g.add(2, up, sv, self.audit)
 
     def refresh(self, topic):
         e = self.e
@@ -480,8 +492,14 @@ class SettingsScreen(Screen):
         if ChangePasswordDialog(self.e, forced=False).exec():
             self.toast(tr("Password changed."))
 
+    def _save_server(self):
+        from ...core import connection as _conn
+        _conn.save_api_url(self.srv.text())
+        self.toast(tr("Server saved. Restart PSB to reconnect."))
+
     def _save_update(self):
         self.e.set_setting("update.repo", self.repo.text().strip())
+        self.e.set_setting("update.url", self.uurl.text().strip())
         if self.utoken.text().strip():
             self.e.set_secret("update.token", self.utoken.text().strip())
             self.utoken.clear()

@@ -115,3 +115,23 @@ def sign_in(eng, on_lang) -> bool:
             eng.logout()
             return False
     return True
+
+
+class ServerSetupDialog(_Base):
+    """One-time server registration (also editable later in Settings > Server connection)."""
+    def __init__(self):
+        super().__init__(tr("Connect to PSB server"), tr("Enter the central server API address."))
+        self.url = ""
+        self.f = self.field(tr("Server API URL"))
+        self.f.setPlaceholderText("https://your-host/psb/api.php")
+        self.lay.addWidget(self.err)
+        self.lay.addWidget(W.button(tr("Save and continue"), "check", "Primary", self.ok))
+
+    def ok(self):
+        from ..core import connection as _conn
+        u = self.f.text().strip()
+        if not u.startswith("http"):
+            return self.fail("Enter a valid http(s) URL")
+        _conn.save_api_url(u)
+        self.url = u
+        self.accept()

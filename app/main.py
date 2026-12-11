@@ -55,9 +55,12 @@ def main(argv: list[str] | None = None) -> int:
 
     url = api_url()
     if not url:
-        from PySide6.QtWidgets import QMessageBox
-        QMessageBox.critical(None, "PSB", "No server configured. Set api_url in connection.json next to the program.")
-        return 1
+        from PySide6.QtWidgets import QDialog
+        from .ui.auth import ServerSetupDialog
+        d = ServerSetupDialog()
+        if d.exec() != QDialog.Accepted or not getattr(d, "url", ""):
+            return 1
+        url = d.url
     eng = RemoteEngine(url)
     if args.lang:
         eng.set_setting("ui.lang", args.lang, log=False)
