@@ -48,6 +48,7 @@ function auth(PDO $p){
   return [$acc, perms($p,$acc)];
 }
 function need(array $perms,string $k){ if(!in_array($k,$perms,true)) fail('permission denied: '.$k,403); }
+function admin(PDO $p,string $perm){ [$a,$pm]=auth($p); need($pm,$perm); return $a; }
 $action=$_GET['action']??'';
 $in=body();
 switch($action){
@@ -181,6 +182,137 @@ case 'webhook':
   q($pdo,"INSERT INTO signal_events (signal_id,from_status,to_status,reason) VALUES (?,NULL,'waiting_entry','published')",[$id]);
   audit($pdo,'webhook','signal_published',$id);
   out(['ok'=>true,'id'=>$id,'score'=>$score,'band'=>$band['key']]);
+
+case 'roles_list':
+  admin($pdo,'users.manage'); out(all($pdo,"SELECT id,name,is_system FROM roles ORDER BY id"));
+case 'permission_matrix':
+  admin($pdo,'users.manage');
+  out(all($pdo,"SELECT r.id role_id,r.name role,p.`key`,COALESCE(rp.allowed,0) allowed FROM roles r CROSS JOIN permissions p LEFT JOIN role_permissions rp ON rp.role_id=r.id AND rp.permission_key=p.`key` ORDER BY r.id,p.`key`"));
+case 'user_get':
+  admin($pdo,'users.manage'); out(one($pdo,"SELECT a.*,r.name role FROM accounts a JOIN roles r ON r.id=a.role_id WHERE a.id=?",[(int)($_GET['id']??0)])?:new stdClass);
+case 'user_counts':
+  admin($pdo,'users.manage'); out(one($pdo,"SELECT COUNT(*) total,SUM(status='active') active,SUM(status='pending') pending,SUM(status='suspended') suspended,SUM(status='banned') banned FROM accounts"));
+case 'users_create':
+  admin($pdo,'users.manage');
+  $u=trim((string)($in['username']??'')); $pw=(string)($in['password']??''); $rid=(int)($in['role_id']??2); $dn=(string)($in['display_name']??$u);
+  if(!preg_match('/^[A-Za-z0-9_.]{3,}$/',$u)) fail('username invalid',400);
+  if(strlen($pw)<8) fail('password must be at least 8 characters',400);
+  if(!in_array($rid,[1,2,3],true)) fail('role invalid',400);
+  if(one($pdo,"SELECT id FROM accounts WHERE username=?",[$u])) fail('username already taken',409);
+  q($pdo,"INSERT INTO accounts (username,display_name,password_hash,role_id,status,must_change_password) VALUES (?,?,?,?, 'active',1)",[$u,$dn,password_hash($pw,PASSWORD_ARGON2ID),$rid]);
+  $id=(int)$pdo->lastInsertId(); q($pdo,"INSERT INTO account_settings (account_id) VALUES (?)",[$id]);
+  audit($pdo,'admin','users_create',$u); out(['ok'=>true,'id'=>$id]);
+case 'users_rename':
+  admin($pdo,'users.manage'); q($pdo,"UPDATE accounts SET display_name=? WHERE id=?",[(string)($in['display_name']??''),(int)($in['id']??0)]); out(['ok'=>true]);
+case 'users_reset_password':
+  admin($pdo,'users.manage'); q($pdo,"UPDATE accounts SET password_hash=?,must_change_password=1 WHERE id=?",[password_hash((string)($in['password']??''),PASSWORD_ARGON2ID),(int)($in['id']??0)]); out(['ok'=>true]);
+case 'users_set_role':
+  admin($pdo,'users.manage'); $id=(int)($in['id']??0); $rid=(int)($in['role_id']??2);
+  if($rid!==1 && one($pdo,"SELECT COUNT(*) c FROM accounts WHERE role_id=1 AND status='active' AND id<>?",[$id])['c']==0) fail('keep at least one active admin',409);
+  q($pdo,"UPDATE accounts SET role_id=? WHERE id=?",[$rid,$id]); out(['ok'=>true]);
+case 'users_set_status':
+  admin($pdo,'users.manage'); $id=(int)($in['id']??0); $st=(string)($in['status']??'');
+  if($st!=='active' && one($pdo,"SELECT COUNT(*) c FROM accounts WHERE role_id=1 AND status='active' AND id<>?",[$id])['c']==0) fail('keep at least one active admin',409);
+  q($pdo,"UPDATE accounts SET status=? WHERE id=?",[$st,$id]);
+  if($st!=='active'){ q($pdo,"UPDATE sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL",[now(),$id]); q($pdo,"UPDATE autotrade_profiles SET paused=1 WHERE account_id=?",[$id]); q($pdo,"UPDATE mt5_clients SET paused=1 WHERE account_id=?",[$id]); }
+  out(['ok'=>true]);
+case 'users_delete':
+  admin($pdo,'users.manage'); $id=(int)($in['id']??0);
+  if(one($pdo,"SELECT COUNT(*) c FROM accounts WHERE role_id=1 AND status='active' AND id<>?",[$id])['c']==0) fail('keep at least one active admin',409);
+  q($pdo,"UPDATE accounts SET status='deleted' WHERE id=?",[$id]); q($pdo,"UPDATE sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL",[now(),$id]); out(['ok'=>true]);
+case 'codes_list':
+  admin($pdo,'codes.manage'); out(all($pdo,"SELECT c.id,c.label,r.name role,c.max_uses,c.used_count,c.expires_at,c.revoked_at FROM access_codes c JOIN roles r ON r.id=c.role_id ORDER BY c.id DESC"));
+case 'codes_generate':
+  admin($pdo,'codes.manage'); $rid=(int)($in['role_id']??2); if(!in_array($rid,[2,3],true)) fail('codes cannot create admins',400);
+  $code=strtoupper(bin2hex(random_bytes(4))); $days=(int)($in['days']??7);
+  q($pdo,"INSERT INTO access_codes (code_hash,code_enc,label,role_id,max_uses,expires_at,auto_approve) VALUES (?,'',?,?,?, ?,1)",
+    [hash('sha256',$code),(string)($in['label']??'code'),$rid,(int)($in['max_uses']??1),gmdate('Y-m-d H:i:s',time()+86400*$days)]);
+  out(['ok'=>true,'code'=>$code,'id'=>(int)$pdo->lastInsertId()]);
+case 'codes_revoke':
+  admin($pdo,'codes.manage'); q($pdo,"UPDATE access_codes SET revoked_at=? WHERE id=?",[now(),(int)($in['id']??0)]); out(['ok'=>true]);
+case 'codes_delete':
+  admin($pdo,'codes.manage'); q($pdo,"DELETE FROM access_codes WHERE id=?",[(int)($in['id']??0)]); out(['ok'=>true]);
+case 'audit_list':
+  admin($pdo,'users.manage'); out(all($pdo,"SELECT * FROM audit_log ORDER BY id DESC LIMIT 200"));
+case 'payment_methods_list':
+  [$a,$pm]=auth($pdo); out(all($pdo,"SELECT * FROM payment_methods ORDER BY id"));
+case 'exchanges_list':
+  [$a,$pm]=auth($pdo); out(all($pdo,"SELECT * FROM exchanges ORDER BY id"));
+case 'invoices_create':
+  admin($pdo,'billing.manage');
+  $ref='INV-'.strtoupper(bin2hex(random_bytes(3)));
+  q($pdo,"INSERT INTO invoices (ref,account_id,plan_id,method_id,amount,pay_address,client,expires_at) VALUES (?,?,?,?,?,?,'admin',?)",
+    [$ref,(int)($in['account_id']??0),(int)($in['plan_id']??1),(int)($in['method_id']??1),(float)($in['amount']??0),(string)($in['pay_address']??''),gmdate('Y-m-d H:i:s',time()+1800)]);
+  out(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'ref'=>$ref]);
+case 'strategies_get':
+  [$a,$pm]=auth($pdo); need($pm,'strategies.view'); out(one($pdo,"SELECT * FROM strategies WHERE id=?",[(int)($_GET['id']??0)])?:new stdClass);
+case 'strategies_set_visible':
+  admin($pdo,'strategies.edit'); q($pdo,"UPDATE strategies SET visible=? WHERE id=?",[(int)($in['visible']??1),(int)($in['id']??0)]); out(['ok'=>true]);
+case 'strategies_delete':
+  admin($pdo,'strategies.edit'); q($pdo,"DELETE FROM strategies WHERE id=?",[(int)($in['id']??0)]); out(['ok'=>true]);
+case 'signals_timeline':
+  [$a,$pm]=auth($pdo); need($pm,'signals.view'); out(all($pdo,"SELECT from_status,to_status,reason,created_at FROM signal_events WHERE signal_id=? ORDER BY id",[(string)($_GET['id']??'')]));
+case 'signals_deliveries':
+  admin($pdo,'signals.manage'); out(all($pdo,"SELECT * FROM signal_deliveries ORDER BY id DESC LIMIT 200"));
+case 'orders_list':
+  [$a,$pm]=auth($pdo); need($pm,'signals.view'); out(all($pdo,"SELECT * FROM orders ORDER BY id DESC LIMIT 200"));
+case 'signals_pin':
+  admin($pdo,'signals.manage'); q($pdo,"UPDATE signals SET pinned=? WHERE id=?",[(int)($in['pinned']??1),(string)($in['id']??'')]); out(['ok'=>true]);
+case 'signals_invalidate':
+  admin($pdo,'signals.manage'); $id=(string)($in['id']??'');
+  $s=one($pdo,"SELECT status FROM signals WHERE id=?",[$id]); if(!$s) fail('not found',404);
+  if(in_array($s['status'],['tp_hit','sl_hit','expired','cancelled'],true)) fail('closed signal cannot change status',409);
+  q($pdo,"UPDATE signals SET status='cancelled',status_reason=?,closed_at=? WHERE id=?",[(string)($in['reason']??'invalidated'),now(),$id]);
+  q($pdo,"INSERT INTO signal_events (signal_id,from_status,to_status,reason) VALUES (?,?, 'cancelled',?)",[$id,$s['status'],(string)($in['reason']??'invalidated')]);
+  out(['ok'=>true]);
+case 'announcements_list':
+  [$a,$pm]=auth($pdo); out(all($pdo,"SELECT * FROM announcements ORDER BY pinned DESC,id DESC"));
+case 'announcements_delete':
+  admin($pdo,'system.content'); q($pdo,"DELETE FROM announcements WHERE id=?",[(int)($in['id']??0)]); out(['ok'=>true]);
+case 'announcements_pin':
+  admin($pdo,'system.content'); q($pdo,"UPDATE announcements SET pinned=? WHERE id=?",[(int)($in['pinned']??1),(int)($in['id']??0)]); out(['ok'=>true]);
+case 'legal_list':
+  [$a,$pm]=auth($pdo); out(all($pdo,"SELECT * FROM legal_documents ORDER BY doc_key,version DESC"));
+case 'legal_get':
+  [$a,$pm]=auth($pdo); out(one($pdo,"SELECT * FROM legal_documents WHERE id=?",[(int)($_GET['id']??0)])?:new stdClass);
+case 'legal_create':
+  admin($pdo,'system.content'); $k=(string)($in['doc_key']??'tos');
+  $v=(int)(one($pdo,"SELECT COALESCE(MAX(version),0)+1 v FROM legal_documents WHERE doc_key=?",[$k])['v']);
+  q($pdo,"INSERT INTO legal_documents (doc_key,version,title_en,title_fa,body_en,body_fa,status) VALUES (?,?,?,?,?,?,'draft')",
+    [$k,$v,(string)($in['title_en']??$k),(string)($in['title_fa']??$k),(string)($in['body_en']??''),(string)($in['body_fa']??'')]);
+  out(['ok'=>true,'id'=>(int)$pdo->lastInsertId(),'version'=>$v]);
+case 'legal_save_draft':
+  admin($pdo,'system.content'); q($pdo,"UPDATE legal_documents SET title_en=?,title_fa=?,body_en=?,body_fa=? WHERE id=?",
+    [(string)($in['title_en']??''),(string)($in['title_fa']??''),(string)($in['body_en']??''),(string)($in['body_fa']??''),(int)($in['id']??0)]); out(['ok'=>true]);
+case 'legal_publish':
+  admin($pdo,'system.content'); q($pdo,"UPDATE legal_documents SET status='published',published_at=? WHERE id=?",[now(),(int)($in['id']??0)]); out(['ok'=>true]);
+case 'datasets_list':
+  admin($pdo,'models.manage'); out(all($pdo,"SELECT * FROM datasets ORDER BY id DESC"));
+case 'models_list':
+  admin($pdo,'models.manage'); out(all($pdo,"SELECT * FROM models ORDER BY id DESC"));
+case 'model_get':
+  admin($pdo,'models.manage'); out(one($pdo,"SELECT * FROM models WHERE id=?",[(int)($_GET['id']??0)])?:new stdClass);
+case 'datasets_delete':
+  admin($pdo,'models.manage'); q($pdo,"DELETE FROM datasets WHERE id=?",[(int)($in['id']??0)]); out(['ok'=>true]);
+case 'models_delete':
+  admin($pdo,'models.manage'); q($pdo,"DELETE FROM models WHERE id=?",[(int)($in['id']??0)]); out(['ok'=>true]);
+case 'models_set_status':
+  admin($pdo,'models.manage'); $id=(int)($in['id']??0); $st=(string)($in['status']??'shadow');
+  if($st==='active'){ $sid=(int)(one($pdo,"SELECT strategy_id FROM models WHERE id=?",[$id])['strategy_id']??0); q($pdo,"UPDATE models SET status='archived' WHERE strategy_id=? AND status='active' AND id<>?",[$sid,$id]); }
+  q($pdo,"UPDATE models SET status=? WHERE id=?",[$st,$id]); out(['ok'=>true]);
+
+
+case 'users_issue_login_code':
+  admin($pdo,'users.manage'); $id=(int)($in['id']??0); $code=strtoupper(bin2hex(random_bytes(3)));
+  q($pdo,"INSERT INTO login_codes (account_id,code_hash,purpose,expires_at) VALUES (?,?,'reset_password',?)",[$id,hash('sha256',$code),gmdate('Y-m-d H:i:s',time()+600)]);
+  out(['ok'=>true,'code'=>$code]);
+case 'users_create_pc_access':
+  admin($pdo,'codes.manage'); $code=strtoupper(bin2hex(random_bytes(4)));
+  q($pdo,"INSERT INTO access_codes (code_hash,code_enc,label,role_id,max_uses,expires_at,auto_approve) VALUES (?,'','pc access',3,1,?,1)",[hash('sha256',$code),gmdate('Y-m-d H:i:s',time()+86400*7)]);
+  out(['ok'=>true,'code'=>$code]);
+case 'messages_list':
+  admin($pdo,'users.manage'); out(all($pdo,"SELECT * FROM messages WHERE to_account=? OR from_account=? ORDER BY id DESC LIMIT 100",[(int)($_GET['id']??0),(int)($_GET['id']??0)]));
+
 default:
   fail('unknown action',404);
 }

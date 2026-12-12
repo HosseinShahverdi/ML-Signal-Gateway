@@ -135,6 +135,62 @@ class RemoteEngine:
         return self.api.signal_status(sid, st, reason, result_r)
     def mark_invoice_paid(self, iid, tx=None): return self.api.invoice_paid(iid, tx)
 
+
+    # ---- Stage 3b: admin console backed by the central API ----
+    def _act(self, action, payload=None, method=None):
+        return self.api._call(action, payload, method)
+
+    def roles(self, *a, **k): return self._act("roles_list")
+    def permission_matrix(self, *a, **k): return self._act("permission_matrix")
+    def user(self, uid, *a, **k): return self._act("user_get&id=%s" % uid)
+    def user_counts(self, *a, **k): return self._act("user_counts")
+    def create_account(self, username, display_name=None, role="Member", password=None, *a, **k):
+        rid = {"Admin": 1, "Member": 2, "PC trader": 3}.get(role, role if isinstance(role, int) else 2)
+        return self._act("users_create", {"username": username, "display_name": display_name or username,
+                                          "role_id": rid, "password": password or ""})
+    def rename(self, uid, display_name, *a, **k): return self._act("users_rename", {"id": uid, "display_name": display_name})
+    def reset_password(self, uid, password, *a, **k): return self._act("users_reset_password", {"id": uid, "password": password})
+    def issue_login_code(self, uid, *a, **k): return self._act("users_issue_login_code", {"id": uid})
+    def create_pc_access(self, *a, **k): return self._act("users_create_pc_access", {})
+    def codes(self, *a, **k): return self._act("codes_list")
+    def delete_code(self, cid, *a, **k): return self._act("codes_delete", {"id": cid})
+    def revoke_code(self, cid, *a, **k): return self._act("codes_revoke", {"id": cid})
+    def audit_rows(self, *a, **k): return self._act("audit_list")
+    def messages_for(self, uid, *a, **k): return self._act("messages_list&id=%s" % uid)
+    def payment_methods(self, *a, **k): return self._act("payment_methods_list")
+    def exchanges(self, *a, **k): return self._act("exchanges_list")
+    def create_invoice(self, *a, **k):
+        pay = dict(k)
+        if a: pay.setdefault("account_id", a[0])
+        return self._act("invoices_create", pay)
+    def strategy(self, sid, *a, **k): return self._act("strategies_get&id=%s" % sid)
+    def set_strategy_visible(self, sid, visible, *a, **k): return self._act("strategies_set_visible", {"id": sid, "visible": int(visible)})
+    def delete_strategy(self, sid, *a, **k): return self._act("strategies_delete", {"id": sid})
+    def timeline(self, sid, *a, **k): return self._act("signals_timeline&id=%s" % sid)
+    def deliveries(self, *a, **k): return self._act("signals_deliveries")
+    def orders(self, *a, **k): return self._act("orders_list")
+    def pin(self, sid, pinned=1, *a, **k): return self._act("signals_pin", {"id": sid, "pinned": int(pinned)})
+    def invalidate(self, sid, reason=None, *a, **k): return self._act("signals_invalidate", {"id": sid, "reason": reason})
+    def announcements(self, *a, **k): return self._act("announcements_list")
+    def delete_announcement(self, aid, *a, **k): return self._act("announcements_delete", {"id": aid})
+    def set_announcement_pin(self, aid, pinned, *a, **k): return self._act("announcements_pin", {"id": aid, "pinned": int(pinned)})
+    def legal_docs(self, *a, **k): return self._act("legal_list")
+    def legal_doc(self, lid, *a, **k): return self._act("legal_get&id=%s" % lid)
+    def new_legal_doc(self, doc_key, *a, **k): return self._act("legal_create", {"doc_key": doc_key})
+    def save_legal_draft(self, lid, *a, **k): return self._act("legal_save_draft", dict(k, id=lid))
+    def publish_legal(self, lid, *a, **k): return self._act("legal_publish", {"id": lid})
+    def datasets(self, *a, **k): return self._act("datasets_list")
+    def models(self, *a, **k): return self._act("models_list")
+    def model(self, mid, *a, **k): return self._act("model_get&id=%s" % mid)
+    def delete_dataset(self, did, *a, **k): return self._act("datasets_delete", {"id": did})
+    def delete_model(self, mid, *a, **k): return self._act("models_delete", {"id": mid})
+    def set_model_status(self, mid, status, *a, **k): return self._act("models_set_status", {"id": mid, "status": status})
+    def set_kill(self, v, *a, **k): return self.set_setting("kill_switch", "1" if v else "0")
+    def set_mode(self, m, *a, **k): return self.set_setting("mode", m)
+    # raw-SQL helpers used by a few legacy screens: safe empty results online (no local DB)
+    def one(self, *a, **k): return None
+    def q(self, *a, **k): return []
+
     # -- not yet migrated to the central API (Stage 3b): empty, no crash --
     def __getattr__(self, name):
         def _stub(*a, **k): return []
