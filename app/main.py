@@ -53,6 +53,17 @@ def main(argv: list[str] | None = None) -> int:
     from .ui import auth
     from .ui.shell import MainWindow, apply_appearance
 
+    from .core import bootstrap
+    bootstrap.setup_logging()
+    from PySide6.QtWidgets import QMessageBox
+    bootstrap.install_excepthook(lambda msg: QMessageBox.critical(None, "PSB startup error", msg))
+    _mutex = bootstrap.single_instance()
+    if _mutex is None:
+        QMessageBox.information(None, "PSB", "PSB is already running.")
+        return 0
+    for note in bootstrap.check_prereqs():
+        bootstrap.LOG.warning(note)
+
     url = api_url()
     if not url:
         from PySide6.QtWidgets import QDialog
@@ -79,9 +90,15 @@ def main(argv: list[str] | None = None) -> int:
             return
         from .services.hub import Services
         # Always-online: no local server / feed / paybot. MT5 (if configured) stays on this PC.
-        svc = Services(eng, admin=False)
-        svc.start()
-        win = MainWindow(eng, svc)
+        try:
+            svc = Services(eng, admin=False)
+            svc.start()
+            win = MainWindow(eng, svc)
+        except Exception as e:
+            bootstrap.LOG.exception("console startup failed")
+            QMessageBox.critical(None, "PSB startup error", str(e))
+            app.quit()
+            return
         state["win"], state["svc"] = win, svc
 
         def signed_out():

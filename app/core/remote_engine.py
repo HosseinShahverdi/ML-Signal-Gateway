@@ -9,6 +9,14 @@ from pathlib import Path
 from .api import ApiClient, ApiError
 from . import offline_cache
 from .engine import Session
+from .bootstrap import data_dir
+
+
+class Row(dict):
+    """Tolerant empty row so legacy screens can dereference columns without KeyError."""
+    def __missing__(self, k):
+        return None
+
 
 
 class _Monitor:
@@ -22,8 +30,7 @@ class RemoteEngine:
                 "ui.lang": "en", "mode": "paper"}
 
     def __init__(self, api_url: str):
-        self.dir = Path(os.environ.get("PSB_DATA_DIR", Path.home() / ".psb"))
-        self.dir.mkdir(parents=True, exist_ok=True)
+        self.dir = data_dir()
         self.api = ApiClient(api_url)
         self.session = None
         self.remote = None
@@ -188,8 +195,10 @@ class RemoteEngine:
     def set_kill(self, v, *a, **k): return self.set_setting("kill_switch", "1" if v else "0")
     def set_mode(self, m, *a, **k): return self.set_setting("mode", m)
     # raw-SQL helpers used by a few legacy screens: safe empty results online (no local DB)
-    def one(self, *a, **k): return None
+    def one(self, *a, **k): return Row()
     def q(self, *a, **k): return []
+    @property
+    def mode(self): return self.setting("mode", "paper")
 
     # -- not yet migrated to the central API (Stage 3b): empty, no crash --
     def __getattr__(self, name):

@@ -140,7 +140,16 @@ class MainWindow(QMainWindow):
         lay.addLayout(right, 1)
         self.setCentralWidget(root)
         self.eng.subscribe(self._on_change)
-        self.go(self.current)
+        try:
+            self.go(self.current)
+        except Exception as e:
+            import logging
+            logging.getLogger("psb").exception("initial screen failed")
+            from PySide6.QtWidgets import QLabel
+            lab = QLabel(tr("Startup error: {e}", e=e))
+            lab.setWordWrap(True)
+            self.stack.addWidget(lab)
+            self.stack.setCurrentWidget(lab)
 
     def _refresh_offline(self) -> None:
         off = getattr(self.eng, "offline", False)
@@ -278,11 +287,22 @@ class MainWindow(QMainWindow):
             if b.isEnabled():
                 b.setIcon(icons.icon(self._icons[k], W.pal().text if sel else W.pal().muted))
         if key not in self._screens:
-            w = build_screen(key, self.eng, self)
+            try:
+                w = build_screen(key, self.eng, self)
+            except Exception as e:  # never leave the window invisible because one panel failed
+                import logging
+                logging.getLogger("psb").exception("screen build failed: %s", key)
+                from PySide6.QtWidgets import QLabel
+                w = QLabel(tr("This panel could not be loaded: {e}", e=e))
+                w.setWordWrap(True)
             self._screens[key] = w
             self.stack.addWidget(w)
         elif ctx:
-            self._screens[key].refresh("context")
+            try:
+                self._screens[key].refresh("context")
+            except Exception:
+                import logging
+                logging.getLogger("psb").exception("screen refresh failed: %s", key)
         self.stack.setCurrentWidget(self._screens[key])
         self.title.setText(tr(TITLES.get(key, key)))
 
