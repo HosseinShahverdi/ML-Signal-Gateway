@@ -1,0 +1,4 @@
+# Forward the Authorization header to PHP (cPanel/Apache strips it by default).
+RewriteEngine On
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

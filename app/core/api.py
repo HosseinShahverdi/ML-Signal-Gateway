@@ -33,6 +33,10 @@ class ApiClient:
         r = self._call("login", {"username": u, "password": p})
         self.token = r["token"]
         return r
+    def register(self, u, p, display_name=None):
+        r = self._call("register", {"username": u, "password": p, "display_name": display_name or u})
+        self.token = r["token"]
+        return r
     def me(self): return self._call("me")
     def logout(self): return self._call("logout", {})
     def signals(self, limit=200): return self._call("signals&limit=%d" % limit)

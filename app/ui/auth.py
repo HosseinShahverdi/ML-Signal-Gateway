@@ -64,6 +64,7 @@ class LoginDialog(_Base):
         self.p.returnPressed.connect(self.ok)
         self.lay.addWidget(self.err)
         self.lay.addWidget(W.button(tr("Sign in"), "log-out", "Primary", self.ok))
+        self.lay.addWidget(W.button(tr("Create account"), "user-plus", "Ghost", self._signup))
         if on_lang:
             seg = W.Segmented(["en", "fa"], eng.setting("ui.lang", "en"), labels=["EN", "فا"])
             seg.changed.connect(lambda l: (on_lang(l), self.done(2)))
@@ -77,6 +78,35 @@ class LoginDialog(_Base):
             return self.fail(str(e))
         self.eng.apply_login(r)
         self.must_change = self.eng.must_change
+        self.accept()
+
+    def _signup(self):
+        d = RegisterDialog(self.eng)
+        if d.exec() == QDialog.Accepted:
+            self.must_change = self.eng.must_change
+            self.accept()
+
+
+class RegisterDialog(_Base):
+    """Public self-registration for regular (Member) users. Admins are never created here."""
+    def __init__(self, eng):
+        super().__init__(tr("Create account"), tr("Register to view trading signals."))
+        self.eng = eng
+        self.u = self.field(tr("Username"))
+        self.dn = self.field(tr("Display name (optional)"))
+        self.p1 = self.field(tr("Password (8+ characters)"), True)
+        self.p2 = self.field(tr("Repeat password"), True)
+        self.lay.addWidget(self.err)
+        self.lay.addWidget(W.button(tr("Register"), "check", "Primary", self.ok))
+
+    def ok(self):
+        if self.p1.text() != self.p2.text():
+            return self.fail("Passwords do not match")
+        try:
+            r = self.eng.api.register(self.u.text().strip(), self.p1.text(), self.dn.text().strip() or None)
+        except ApiError as e:
+            return self.fail(str(e))
+        self.eng.apply_login(r)
         self.accept()
 
 

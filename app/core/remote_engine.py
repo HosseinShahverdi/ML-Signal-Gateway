@@ -86,16 +86,39 @@ class RemoteEngine:
         self.session = None
 
     # -- data reads (central) --
-    def signals(self, limit=200):
+    _SIG_DEFAULTS = {"execution": "sent_only", "note": None, "band_color": "#8A8A8A",
+                     "style": "", "market": "", "strategy": "", "timeframe": None,
+                     "model_score": 0, "is_baseline": 1, "flags": [], "features": {},
+                     "status_reason": None, "result_r": None, "closed_at": None, "pinned": 0}
+
+    def _augment(self, r):
+        for k, v in self._SIG_DEFAULTS.items():
+            r.setdefault(k, v)
+        return r
+
+    def signals(self, filter=None, min_score=1, limit=200):
+        if isinstance(filter, int):
+            limit, filter = filter, None
         try:
-            rows = self.api.signals(limit); self.offline = False; offline_cache.save(rows); return rows
+            rows = self.api.signals(limit); self.offline = False; offline_cache.save(rows)
         except ApiError:
-            self.offline = True; return offline_cache.load()
+            self.offline = True; rows = offline_cache.load()
+        rows = [self._augment(dict(r)) for r in rows]
+        f = (filter or "All")
+        if f == "Forex": rows = [r for r in rows if r.get("market") == "forex"]
+        elif f == "Crypto": rows = [r for r in rows if r.get("market") == "crypto"]
+        elif f == "Arbitrage": rows = [r for r in rows if r.get("side") == "arb" or r.get("style") == "arbitrage"]
+        elif f == "In trade": rows = [r for r in rows if r.get("status") == "in_trade"]
+        elif f == "Waiting": rows = [r for r in rows if r.get("status") == "waiting_entry"]
+        rows = [r for r in rows if (r.get("score") or 0) >= (min_score or 1)]
+        return rows
+
     def signal(self, sid):
-        try: return self.api.signal(sid)
+        try:
+            return self._augment(dict(self.api.signal(sid)))
         except ApiError:
             self.offline = True
-            return next((s for s in offline_cache.load() if s.get("id") == sid), {})
+            return self._augment(dict(next((s for s in offline_cache.load() if s.get("id") == sid), {})))
     def strategies(self):
         try: return self.api.strategies()
         except ApiError: self.offline = True; return []

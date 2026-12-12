@@ -30,8 +30,15 @@ function perms(PDO $p,array $acc){
      [$acc['role_id'],$acc['id']]);
   $out=[]; foreach($rows as $r){ if((int)$r['allowed']===1) $out[]=$r['key']; } return $out;
 }
+function bearer(){
+  // cPanel/Apache often strips Authorization; read every place it can appear.
+  $h=$_SERVER['HTTP_AUTHORIZATION']??$_SERVER['REDIRECT_HTTP_AUTHORIZATION']??'';
+  if(!$h && function_exists('getallheaders')){ foreach(getallheaders() as $k=>$v){ if(strcasecmp($k,'Authorization')===0){$h=$v;break;} } }
+  if(!$h && function_exists('apache_request_headers')){ foreach(apache_request_headers() as $k=>$v){ if(strcasecmp($k,'Authorization')===0){$h=$v;break;} } }
+  return $h;
+}
 function auth(PDO $p){
-  $h=$_SERVER['HTTP_AUTHORIZATION']??'';
+  $h=bearer();
   if(!preg_match('/Bearer\s+(\S+)/',$h,$m)) fail('missing bearer token',401);
   $hash=hash('sha256',$m[1]);
   $s=one($p,"SELECT * FROM sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?",[$hash,now()]);
@@ -44,6 +51,24 @@ function need(array $perms,string $k){ if(!in_array($k,$perms,true)) fail('permi
 $action=$_GET['action']??'';
 $in=body();
 switch($action){
+case 'register':
+  $u=trim((string)($in['username']??'')); $pw=(string)($in['password']??'');
+  $dn=trim((string)($in['display_name']??'')); if($dn==='') $dn=$u;
+  $sw=one($pdo,"SELECT `value` FROM settings WHERE `key`='switch.signups'");
+  if($sw && $sw['value']==='0') fail('registration is disabled',403);
+  if(!preg_match('/^[A-Za-z0-9_.]{3,}$/',$u)) fail('username: letters, digits, _ and . only (3+)',400);
+  if(strlen($pw)<8) fail('password must be at least 8 characters',400);
+  if(one($pdo,"SELECT id FROM accounts WHERE username=?",[$u])) fail('username already taken',409);
+  q($pdo,"INSERT INTO accounts (username,display_name,password_hash,role_id,status,must_change_password) VALUES (?,?,?,2,'active',0)",
+    [$u,$dn,password_hash($pw,PASSWORD_ARGON2ID)]);
+  $id=(int)$pdo->lastInsertId();
+  q($pdo,"INSERT INTO account_settings (account_id) VALUES (?)",[$id]);
+  audit($pdo,'@'.$u,'register');
+  $acc=one($pdo,"SELECT * FROM accounts WHERE id=?",[$id]);
+  $tok=bin2hex(random_bytes(32));
+  q($pdo,"INSERT INTO sessions (id,account_id,token_hash,expires_at) VALUES (?,?,?,?)",
+    [bin2hex(random_bytes(16)),$id,hash('sha256',$tok),gmdate('Y-m-d H:i:s',time()+86400*SESSION_DAYS)]);
+  out(['token'=>$tok,'must_change_password'=>0,'account'=>['id'=>$id,'username'=>$u,'role_id'=>2],'permissions'=>perms($pdo,$acc)]);
 case 'health':
   $n=one($pdo,"SELECT COUNT(*) c FROM information_schema.tables WHERE table_schema=DATABASE()");
   out(['ok'=>true,'tables'=>(int)$n['c'],'time'=>now()]);

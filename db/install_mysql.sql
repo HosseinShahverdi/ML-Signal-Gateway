@@ -144,4 +144,9 @@ INSERT INTO payment_methods (asset,network,derivation,min_confirmations,enabled)
 INSERT INTO exchanges (name,markets,enabled,adapter_status) VALUES ('Binance','spot,futures',1,'ready'),('Bybit','spot,futures',1,'ready'),('OKX','spot,futures',0,'in_dev'),('KuCoin','spot,futures',0,'none'),('Bitget','spot,futures',0,'none'),('Gate.io','spot',0,'none'),('MEXC','spot',0,'none');
 INSERT INTO legal_documents (doc_key,version,title_en,title_fa,body_en,body_fa,status,published_at) VALUES ('tos',3,'Terms of Service','شرایط استفاده','Signals are published for information only. They are not personal financial advice.','سیگنال‌ها فقط برای اطلاع منتشر می‌شوند. این موارد مشاوره مالی نیستند.','published','2026-10-28 00:00:00'),('privacy',2,'Privacy Policy','حریم خصوصی','Privacy policy.','حریم خصوصی.','published','2026-10-01 00:00:00'),('risk',2,'Risk Disclaimer','سلب مسئولیت ریسک','Trading carries a high risk of loss.','معامله همراه با ریسک زیاد است.','published','2026-10-01 00:00:00'),('payment',1,'Payment Terms','شرایط پرداخت','Paid in crypto.','پرداخت با کریپتو.','draft',NULL);
 INSERT INTO audit_log (actor,action,detail) VALUES ('system','install','install_mysql.sql schema v6');
+
+-- Default active strategy so the webhook works out of the box; Members can see the signals panel.
+INSERT IGNORE INTO role_permissions (role_id,permission_key) VALUES (2,'pc.panel.signals');
+INSERT IGNORE INTO strategies (`key`,name,market,style,status,baseline_score,test_alert_at,visible)
+  VALUES ('default','Default feed','forex','swing','active',60,UTC_TIMESTAMP(),1);
 SET FOREIGN_KEY_CHECKS=1;

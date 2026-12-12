@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QFileDialog, QFrame, QLineEdit, QPlainTextEdit, QSpinBox
 
 from ...core import tokens as T
@@ -40,6 +40,10 @@ class SignalsScreen(Screen):
         self.dbody = W.vbox()
         self.detail.add(self.dbody, "stretch")
         g.add(1, W.scroll(self.detail))
+        # real-time-ish: poll the central API so new signals appear without manual refresh
+        self._poll = QTimer(self)
+        self._poll.timeout.connect(lambda: self.refresh("signals"))
+        self._poll.start(8000)
 
     def _set_filter(self, f):
         self.filter = f
