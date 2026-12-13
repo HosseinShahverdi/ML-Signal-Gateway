@@ -30,9 +30,19 @@ jobs:
         shell: pwsh
         env:
           PSB_API_URL: ${{ secrets.PSB_API_URL }}
+          PSB_API_URL_VARIABLE: ${{ vars.PSB_API_URL }}
         run: |
-          if (-not $env:PSB_API_URL) { Write-Error "PSB_API_URL secret is empty"; exit 1 }
-          python -c "import json,os;json.dump({'api_url':os.environ['PSB_API_URL']},open('connection.json','w'))"
+          $apiUrl = if ($env:PSB_API_URL) { $env:PSB_API_URL } else { $env:PSB_API_URL_VARIABLE }
+          if (-not $apiUrl) {
+            Write-Error "Set repository secret or variable PSB_API_URL to the public PHP API URL"
+            exit 1
+          }
+          if ($apiUrl -match "YOUR-DOMAIN|^https?://$") {
+            Write-Error "PSB_API_URL is still a placeholder"
+            exit 1
+          }
+          $env:PSB_API_URL_VALUE = $apiUrl
+          python -c "import json,os;json.dump({'api_url':os.environ['PSB_API_URL_VALUE']},open('connection.json','w'))"
       - name: Build
         run: >
           pyinstaller --noconfirm --windowed --name PSB --icon app\assets\logo.ico
