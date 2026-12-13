@@ -1,4 +1,4 @@
-# PSB - ML Signal Gateway (v0.3.4)
+# PSB - ML Signal Gateway (v0.3.5)
 
 Always-online Windows client + central PHP/MySQL server (cPanel).
 0.x = early development; v1.0.0/v1.1.0 were prototypes.
