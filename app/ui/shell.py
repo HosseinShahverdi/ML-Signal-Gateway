@@ -133,6 +133,8 @@ class MainWindow(QMainWindow):
             self.banner.setVisible(True)
         if getattr(self, "_off_timer", None) is not None:
             self._off_timer.stop()
+        if getattr(self, "_off_timer", None) is not None:
+            self._off_timer.stop()
         self._off_timer = QTimer(self)
         self._off_timer.timeout.connect(self._refresh_offline)
         self._off_timer.start(3000)
