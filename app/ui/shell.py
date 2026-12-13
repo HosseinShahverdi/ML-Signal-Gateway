@@ -145,7 +145,6 @@ class MainWindow(QMainWindow):
         except Exception as e:
             import logging
             logging.getLogger("psb").exception("initial screen failed")
-            from PySide6.QtWidgets import QLabel
             lab = QLabel(tr("Startup error: {e}", e=e))
             lab.setWordWrap(True)
             self.stack.addWidget(lab)
@@ -292,7 +291,6 @@ class MainWindow(QMainWindow):
             except Exception as e:  # never leave the window invisible because one panel failed
                 import logging
                 logging.getLogger("psb").exception("screen build failed: %s", key)
-                from PySide6.QtWidgets import QLabel
                 w = QLabel(tr("This panel could not be loaded: {e}", e=e))
                 w.setWordWrap(True)
             self._screens[key] = w
@@ -317,15 +315,17 @@ class MainWindow(QMainWindow):
     def _refresh_mode(self) -> None:
         if not hasattr(self, "mode_btn"):
             return
-        m = self.eng.mode
-        color = {"PAPER": W.pal().muted, "DEMO": T.INFO, "LIVE": T.SUCCESS, "HALTED": T.DANGER}[m]
+        m = str(self.eng.mode).upper()
+        color = {"PAPER": W.pal().muted, "DEMO": T.INFO, "LIVE": T.SUCCESS, "HALTED": T.DANGER}.get(
+            m, W.pal().muted)
         self.mode_btn.setText(tr("MODE: {m}", m=tr(m)))
         self.mode_btn.setStyleSheet(f"color:{color}; border-color:{color}; font-weight:700;")
         self.mode_btn.setToolTip(tr("PAPER > DEMO > LIVE. Resume from HALTED always returns to PAPER."))
         self.kill_btn.setText(tr("RESUME") if self.eng.flag("kill_switch") else tr("KILL SWITCH"))
 
     def _cycle_mode(self) -> None:
-        nxt = {"PAPER": "DEMO", "DEMO": "LIVE", "LIVE": "PAPER", "HALTED": "PAPER"}[self.eng.mode]
+        nxt = {"PAPER": "DEMO", "DEMO": "LIVE", "LIVE": "PAPER", "HALTED": "PAPER"}.get(
+            str(self.eng.mode).upper(), "DEMO")
         if nxt == "LIVE":
             text, ok = QInputDialog.getText(self, tr("Switch to LIVE"), tr("Real account orders. Type LIVE to confirm:"))
             if not ok or text.strip() != "LIVE":

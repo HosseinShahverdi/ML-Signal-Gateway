@@ -198,7 +198,7 @@ class RemoteEngine:
     def one(self, *a, **k): return Row()
     def q(self, *a, **k): return []
     @property
-    def mode(self): return self.setting("mode", "paper")
+    def mode(self): return str(self.setting("mode", "paper")).upper()
 
     # -- not yet migrated to the central API (Stage 3b): empty, no crash --
     def __getattr__(self, name):
