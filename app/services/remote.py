@@ -10,6 +10,21 @@ from PySide6.QtCore import QObject, Signal
 from .net import NetError, request
 
 
+class ApiClientAdapter:
+    """RemoteClient-compatible adapter over app/core/api.py for the always-online RemoteEngine."""
+    def __init__(self, eng):
+        self.eng = eng
+        self.api = eng.api
+
+    def me(self): return self.api._call("client_me")
+    def signals(self): return self.eng.signals()
+    def orders(self): return self.api._call("client_orders")
+    def report_order(self, data): return self.api._call("client_report_order", data)
+    def save_autotrade(self, data): return self.api._call("client_save_autotrade", data)
+    def change_password(self, new, old=None): return self.eng.change_password(new, old)
+    def logout(self): return self.eng.logout()
+
+
 class RemoteClient:
     def __init__(self, base_url: str, token: str | None = None):
         self.base = base_url.rstrip("/")

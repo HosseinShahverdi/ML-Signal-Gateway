@@ -9,7 +9,10 @@ function out($d,int $code=200){ http_response_code($code); echo json_encode($d,J
 function fail(string $m,int $code=400){ out(['error'=>$m],$code); }
 try{
   $pdo=new PDO('mysql:host='.DB_HOST.';dbname='.DB_NAME.';charset=utf8mb4',DB_USER,DB_PASS,[
-    PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
+    PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,
+    PDO::ATTR_EMULATE_PREPARES=>false,
+    PDO::ATTR_STRINGIFY_FETCHES=>false]);
   $pdo->exec("SET time_zone='+00:00'");
 }catch(Exception $e){ fail('db connection failed',500); }
 function q(PDO $p,string $s,array $a=[]){ $st=$p->prepare($s); $st->execute($a); return $st; }
@@ -49,6 +52,20 @@ function auth(PDO $p){
 }
 function need(array $perms,string $k){ if(!in_array($k,$perms,true)) fail('permission denied: '.$k,403); }
 function admin(PDO $p,string $perm){ [$a,$pm]=auth($p); need($pm,$perm); return $a; }
+function restrictions(PDO $p,int $aid){
+  $out=[];
+  foreach(all($p,"SELECT kind,value FROM account_restrictions WHERE account_id=? AND (ends_at IS NULL OR ends_at>?)",[$aid,now()]) as $r){ $out[$r['kind']]=$r['value']; }
+  return $out;
+}
+function allowed_strategies(PDO $p,int $aid){
+  return all($p,"SELECT s.id,s.`key`,s.name,s.market,s.style,s.timeframe,
+        (SELECT name FROM models m WHERE m.strategy_id=s.id AND m.status='active' LIMIT 1) AS model,
+        (CASE WHEN NOT EXISTS(SELECT 1 FROM plan_strategies ps WHERE ps.strategy_id=s.id)
+              OR EXISTS(SELECT 1 FROM plan_strategies ps JOIN subscriptions sub ON sub.plan_id=ps.plan_id
+                        WHERE ps.strategy_id=s.id AND sub.account_id=? AND sub.status IN ('active','grace') AND sub.ends_at>?)
+         THEN 1 ELSE 0 END) AS allowed
+        FROM strategies s WHERE s.visible=1 AND s.status='active' ORDER BY s.id",[$aid,now()]);
+}
 $action=$_GET['action']??'';
 $in=body();
 switch($action){
@@ -91,9 +108,10 @@ case 'login':
        'account'=>['id'=>(int)$acc['id'],'username'=>$acc['username'],'role_id'=>(int)$acc['role_id']],
        'permissions'=>perms($pdo,$acc)]);
 case 'logout':
-  [$acc,$pm]=auth($pdo);
-  $h=$_SERVER['HTTP_AUTHORIZATION']??''; preg_match('/Bearer\s+(\S+)/',$h,$m);
-  q($pdo,"UPDATE sessions SET revoked_at=? WHERE token_hash=?", [now(),hash('sha256',$m[1])]);
+  $h=bearer();
+  if(preg_match('/Bearer\s+(\S+)/',$h,$m)){
+    q($pdo,"UPDATE sessions SET revoked_at=? WHERE token_hash=?", [now(),hash('sha256',$m[1])]);
+  }
   out(['ok'=>true]);
 case 'me':
   [$acc,$pm]=auth($pdo);
@@ -110,7 +128,11 @@ case 'password':
 case 'signals':
   [$acc,$pm]=auth($pdo); need($pm,'signals.view');
   $lim=min(500,max(1,(int)($_GET['limit']??200)));
-  out(all($pdo,"SELECT * FROM v_signal_feed ORDER BY pinned DESC, published_at DESC LIMIT $lim"));
+  $since=(string)($_GET['since']??'');
+  $sql="SELECT f.*, s.strategy_id, s.model_score, s.flags, s.last_price, s.updated_at FROM v_signal_feed f JOIN signals s ON s.id=f.id";
+  $args=[];
+  if($since!==''){ $sql.=" WHERE s.updated_at>?"; $args[]=$since; }
+  out(all($pdo,$sql." ORDER BY f.published_at DESC LIMIT $lim",$args));
 case 'signal':
   [$acc,$pm]=auth($pdo); need($pm,'signals.view');
   $s=one($pdo,"SELECT * FROM signals WHERE id=?",[$_GET['id']??'']);
@@ -124,15 +146,34 @@ case 'signal_status':
   $closed=['tp_hit','sl_hit','expired','cancelled'];
   if(in_array($s['status'],$closed,true) && $st!==$s['status']) fail('closed signal cannot change status',409);
   $closedAt=in_array($st,$closed,true)?now():$s['closed_at'];
-  q($pdo,"UPDATE signals SET status=?,status_reason=?,closed_at=?,result_r=? WHERE id=?",
-    [$st,$in['reason']??null,$closedAt,$in['result_r']??$s['result_r'],$id]);
+  q($pdo,"UPDATE signals SET status=?,status_reason=?,closed_at=?,result_r=?,updated_at=? WHERE id=?",
+    [$st,$in['reason']??null,$closedAt,$in['result_r']??$s['result_r'],now(),$id]);
   q($pdo,"INSERT INTO signal_events (signal_id,from_status,to_status,reason) VALUES (?,?,?,?)",
     [$id,$s['status'],$st,$in['reason']??null]);
   audit($pdo,'@'.$acc['username'],'signal_status',$id,$st);
   out(['ok'=>true]);
 case 'strategies':
   [$acc,$pm]=auth($pdo); need($pm,'strategies.view');
-  out(all($pdo,"SELECT id,`key`,name,market,style,status,execution_venue,min_score,baseline_score FROM strategies ORDER BY id"));
+  $sql="SELECT s.*, (SELECT name FROM models m WHERE m.strategy_id=s.id AND m.status='active' LIMIT 1) AS model FROM strategies s";
+  if(($_GET['active_only']??'')==='1') $sql.=" WHERE s.status='active'";
+  out(all($pdo,$sql." ORDER BY s.id"));
+case 'strategies_save':
+  admin($pdo,'strategies.edit');
+  $id=(int)($in['id']??0);
+  $fields=['key','name','market','style','source_type','entry_type','expiry_max_pct','expiry_max_atr','expiry_max_age_min','arb_min_net_edge_pct','arb_max_life_s','timeframe','risk_level','execution_venue','min_score','desc_en','desc_fa','visible','baseline_score'];
+  $set=[];$args=[];
+  foreach($fields as $k){ if(array_key_exists($k,$in)){ $set[]="`$k`=?"; $args[]=$in[$k]; } }
+  if($id && $set){ $args[]=now();$args[]=$id;q($pdo,"UPDATE strategies SET ".implode(',',$set).",updated_at=? WHERE id=?",$args); }
+  elseif(!$id && isset($in['key'],$in['name'],$in['market'])){
+    q($pdo,"INSERT INTO strategies (`key`,name,market,style,execution_venue,min_score,baseline_score,visible) VALUES (?,?,?,?,?,?,?,?)",
+      [$in['key'],$in['name'],$in['market'],$in['style']??null,$in['execution_venue']??'signals_only',(int)($in['min_score']??55),(int)($in['baseline_score']??50),(int)($in['visible']??1)]);
+    $id=(int)$pdo->lastInsertId();
+  }
+  out(['ok'=>true,'id'=>$id]);
+case 'strategies_set_status':
+  admin($pdo,'strategies.edit'); $id=(int)($in['id']??0); $st=(string)($in['status']??'draft');
+  if($st==='active'){ $s=one($pdo,"SELECT style,test_alert_at FROM strategies WHERE id=?",[$id]); if(!$s||!$s['style']||!$s['test_alert_at']) fail('strategy needs a style and a test alert before activation',409); }
+  q($pdo,"UPDATE strategies SET status=?,updated_at=? WHERE id=?",[$st,now(),$id]); out(['ok'=>true]);
 case 'users':
   [$acc,$pm]=auth($pdo); need($pm,'users.manage');
   out(all($pdo,"SELECT a.id,a.username,a.display_name,r.name role,a.status,a.last_seen_at
@@ -163,23 +204,27 @@ case 'invoice_paid':
   out(['ok'=>true]);
 case 'webhook':
   $raw=file_get_contents('php://input');
+  $ip=$_SERVER['REMOTE_ADDR']??'';
+  q($pdo,"INSERT INTO webhook_log (received_at,ip,body,result) VALUES (?,?,?,'received')",[now(),$ip,$raw]);
+  $logid=(int)$pdo->lastInsertId();
   $sig=$_SERVER['HTTP_X_WEBHOOK_SIGNATURE']??'';
-  $secretOk = (($in['secret']??'')===WEBHOOK_SECRET);
+  $secretOk = hash_equals(WEBHOOK_SECRET,(string)($in['secret']??''));
   $hmacOk = $sig && hash_equals(hash_hmac('sha256',$raw,WEBHOOK_SECRET),$sig);
-  if(!$secretOk && !$hmacOk) fail('bad webhook secret',401);
+  if(!$secretOk && !$hmacOk){ q($pdo,"UPDATE webhook_log SET result='rejected: secret' WHERE id=?",[$logid]); fail('bad webhook secret',401); }
   $strat=one($pdo,"SELECT * FROM strategies WHERE `key`=? AND status='active'",[(string)($in['strategy']??'')]);
-  if(!$strat) fail('unknown or inactive strategy',404);
+  if(!$strat){ q($pdo,"UPDATE webhook_log SET result='rejected: strategy' WHERE id=?",[$logid]); fail('unknown or inactive strategy',404); }
   $entry=(float)($in['price']??0); $sl=(float)($in['sl']??0); $tp=(float)($in['tp']??0);
-  if($entry<=0||$sl<=0||$tp<=0) fail('invalid levels',400);
+  if($entry<=0||$sl<=0||$tp<=0){ q($pdo,"UPDATE webhook_log SET result='rejected: levels' WHERE id=?",[$logid]); fail('invalid levels',400); }
   $id=substr(hash('sha256',$strat['id'].'|'.($in['symbol']??'').'|'.($in['side']??'').'|'.$entry.'|'.$sl.'|'.$tp.'|'.($in['time']??'')),0,32);
   $exists=one($pdo,"SELECT id FROM signals WHERE id=?",[$id]);
-  if($exists) out(['ok'=>true,'duplicate'=>true,'id'=>$id]);
+  if($exists){ q($pdo,"UPDATE webhook_log SET result='duplicate' WHERE id=?",[$logid]); out(['ok'=>true,'duplicate'=>true,'id'=>$id]); }
   $score=max(1,min(100,(int)$strat['baseline_score']));
   $band=one($pdo,"SELECT `key` FROM score_bands WHERE ? BETWEEN low AND high",[$score]);
-  q($pdo,"INSERT INTO signals (id,strategy_id,symbol,side,timeframe,entry,sl,tp,model_score,score,band,is_baseline,status)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,1,'waiting_entry')",
-    [$id,$strat['id'],(string)($in['symbol']??''),(string)($in['side']??'buy'),$in['timeframe']??null,$entry,$sl,$tp,$score,$score,$band['key']]);
+  q($pdo,"INSERT INTO signals (id,strategy_id,symbol,side,timeframe,entry,sl,tp,model_score,score,band,is_baseline,status,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,1,'waiting_entry',?)",
+    [$id,$strat['id'],(string)($in['symbol']??''),(string)($in['side']??'buy'),$in['timeframe']??null,$entry,$sl,$tp,$score,$score,$band['key'],now()]);
   q($pdo,"INSERT INTO signal_events (signal_id,from_status,to_status,reason) VALUES (?,NULL,'waiting_entry','published')",[$id]);
+  q($pdo,"UPDATE webhook_log SET result='accepted' WHERE id=?",[$logid]);
   audit($pdo,'webhook','signal_published',$id);
   out(['ok'=>true,'id'=>$id,'score'=>$score,'band'=>$band['key']]);
 
@@ -312,6 +357,78 @@ case 'users_create_pc_access':
   out(['ok'=>true,'code'=>$code]);
 case 'messages_list':
   admin($pdo,'users.manage'); out(all($pdo,"SELECT * FROM messages WHERE to_account=? OR from_account=? ORDER BY id DESC LIMIT 100",[(int)($_GET['id']??0),(int)($_GET['id']??0)]));
+
+case 'client_me':
+  [$acc,$pm]=auth($pdo);
+  $prof=one($pdo,"SELECT * FROM autotrade_profiles WHERE account_id=?",[$acc['id']]);
+  $sub=one($pdo,"SELECT * FROM v_active_subscription WHERE account_id=?",[$acc['id']]);
+  out(['account'=>['id'=>(int)$acc['id'],'username'=>$acc['username'],'display_name'=>$acc['display_name'],'role'=>((int)$acc['role_id']===1?'Admin':((int)$acc['role_id']===3?'PC trader':'Member'))],
+       'permissions'=>$pm,'restrictions'=>restrictions($pdo,(int)$acc['id']),'plan'=>$sub?:null,
+       'mode'=>strtoupper((string)(one($pdo,"SELECT `value` FROM settings WHERE `key`='mode'")['value']??'paper')),
+       'server_version'=>'','autotrade'=>$prof?:[],'strategies'=>allowed_strategies($pdo,(int)$acc['id'])]);
+case 'client_orders':
+  [$acc,$pm]=auth($pdo); out(all($pdo,"SELECT * FROM orders WHERE account_id=? ORDER BY id DESC LIMIT 300",[$acc['id']]));
+case 'client_report_order':
+  [$acc,$pm]=auth($pdo); need($pm,'autotrade.mt5_pc');
+  q($pdo,"INSERT IGNORE INTO orders (signal_id,account_id,venue,mode,symbol,side,volume,price,status,broker_ref,error) VALUES (?,?, 'mt5_pc_client',?,?,?,?,?,?,?)",
+    [(string)($in['signal_id']??''),$acc['id'],(string)($in['mode']??'demo'),(string)($in['symbol']??''),(string)($in['side']??'buy'),(float)($in['volume']??0),$in['price']??null,(string)($in['status']??'accepted'),$in['ref']??null,$in['error']??null]);
+  out(['ok'=>true]);
+case 'client_save_autotrade':
+  [$acc,$pm]=auth($pdo); need($pm,'autotrade.mt5_pc');
+  $cap=(float)(restrictions($pdo,(int)$acc['id'])['autotrade_risk_cap_pct']??10);
+  $risk=min((float)($in['risk_pct']??1.0),$cap,10.0);
+  q($pdo,"INSERT INTO autotrade_profiles (account_id,enabled,risk_pct,max_open_trades,min_score,paused) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),risk_pct=VALUES(risk_pct),max_open_trades=VALUES(max_open_trades),min_score=VALUES(min_score),paused=VALUES(paused)",
+    [$acc['id'],(int)!empty($in['enabled']),$risk,(int)($in['max_open_trades']??3),(int)($in['min_score']??60),(int)!empty($in['paused'])]);
+  out(['ok'=>true]);
+case 'invoices_list':
+  admin($pdo,'billing.manage');
+  out(all($pdo,"SELECT i.*,a.username,p.name_en AS plan,pm.asset,pm.network,pm.min_confirmations FROM invoices i JOIN accounts a ON a.id=i.account_id JOIN plans p ON p.id=i.plan_id JOIN payment_methods pm ON pm.id=i.method_id ORDER BY i.id DESC"));
+case 'dataset_get':
+  admin($pdo,'models.manage'); out(one($pdo,"SELECT * FROM datasets WHERE id=?",[(int)($_GET['id']??0)])?:new stdClass);
+case 'strategy_has_active_model':
+  admin($pdo,'models.manage'); out(one($pdo,"SELECT 1 AS `1` FROM models WHERE strategy_id=? AND status='active' LIMIT 1",[(int)($_GET['id']??0)])?:new stdClass);
+case 'code_label':
+  admin($pdo,'codes.manage'); out(one($pdo,"SELECT label FROM access_codes WHERE id=?",[(int)($_GET['id']??0)])?:new stdClass);
+case 'user_key_count':
+  admin($pdo,'users.manage'); out(['n'=>(int)one($pdo,"SELECT COUNT(*) n FROM exchange_connections WHERE account_id=?",[(int)($_GET['id']??0)])['n']]);
+case 'user_autotrade':
+  admin($pdo,'users.manage'); out(one($pdo,"SELECT * FROM autotrade_profiles WHERE account_id=?",[(int)($_GET['id']??0)])?:new stdClass);
+case 'active_sub_count':
+  admin($pdo,'billing.manage'); out(['n'=>(int)one($pdo,"SELECT COUNT(DISTINCT account_id) n FROM v_active_subscription")['n']]);
+case 'pending_invoice_count':
+  admin($pdo,'billing.manage'); out(['n'=>(int)one($pdo,"SELECT COUNT(*) n FROM invoices WHERE status IN ('awaiting','confirming','review','underpaid')")['n']]);
+case 'member_count':
+  admin($pdo,'billing.manage'); out(['n'=>(int)one($pdo,"SELECT COUNT(*) n FROM accounts a JOIN roles r ON r.id=a.role_id WHERE r.name<>'Admin' AND a.status='active'")['n']]);
+case 'expiring_subs':
+  admin($pdo,'billing.manage'); $d=(int)($_GET['days']??7);
+  out(all($pdo,"SELECT account_id,plan,ends_at FROM v_active_subscription WHERE ends_at<=?",[gmdate('Y-m-d H:i:s',time()+86400*$d)]));
+case 'signal_orders':
+  [$acc,$pm]=auth($pdo); need($pm,'signals.view'); out(all($pdo,"SELECT venue,status,mode,error FROM orders WHERE signal_id=?",[$_GET['id']??'']));
+case 'deliveries_export':
+  admin($pdo,'signals.manage'); out(all($pdo,"SELECT d.created_at,s.symbol,s.side,s.score,d.channel,d.status FROM signal_deliveries d JOIN signals s ON s.id=d.signal_id ORDER BY d.id DESC LIMIT 40"));
+case 'login_attempts':
+  admin($pdo,'users.manage'); out(all($pdo,"SELECT created_at,success FROM login_attempts WHERE username=? ORDER BY id DESC LIMIT 20",[$_GET['username']??'']));
+case 'user_subscription':
+  admin($pdo,'users.manage'); out(one($pdo,"SELECT * FROM v_active_subscription WHERE account_id=?",[(int)($_GET['id']??0)])?:new stdClass);
+case 'user_restrictions':
+  admin($pdo,'users.manage'); out(restrictions($pdo,(int)($_GET['id']??0)));
+case 'plan_strategies':
+  auth($pdo); out(array_map(fn($r)=>(int)$r['strategy_id'], all($pdo,"SELECT strategy_id FROM plan_strategies WHERE plan_id=?",[(int)($_GET['id']??0)])));
+case 'revenue_30d':
+  admin($pdo,'billing.manage'); out(['v'=>(float)one($pdo,"SELECT COALESCE(SUM(amount),0) v FROM invoices WHERE status='paid' AND paid_at>=?",[gmdate('Y-m-d H:i:s',time()-86400*30)])['v']]);
+case 'stats_kpis':
+  admin($pdo,'models.manage');
+  $wr=function($lo,$hi)use($pdo){ $r=one($pdo,"SELECT SUM(status='tp_hit') w, COUNT(*) n FROM signals WHERE status IN ('tp_hit','sl_hit') AND score BETWEEN ? AND ?",[$lo,$hi]); return ($r&&$r['n'])?round(100*$r['w']/$r['n'],1):null; };
+  $today=one($pdo,"SELECT COUNT(*) signals FROM signals WHERE published_at>=?",[gmdate('Y-m-d 00:00:00')]);
+  $open=one($pdo,"SELECT COUNT(*) n FROM signals WHERE status IN ('waiting_entry','in_trade')");
+  $avg=one($pdo,"SELECT AVG(score) v FROM signals WHERE published_at>=?",[gmdate('Y-m-d 00:00:00')]);
+  out(['wr80'=>$wr(80,100),'wr_all'=>$wr(1,100),'wr_low'=>$wr(1,39),'signals'=>(int)$today['signals'],'open'=>(int)$open['n'],'avg'=>$avg['v']!==null?round((float)$avg['v'],1):null]);
+case 'stats_equity':
+  admin($pdo,'models.manage'); $d=(int)($_GET['days']??60);
+  out(all($pdo,"SELECT closed_at, result_r FROM signals WHERE status IN ('tp_hit','sl_hit') AND closed_at>=? ORDER BY closed_at",[gmdate('Y-m-d H:i:s',time()-86400*$d)]));
+case 'stats_bands':
+  admin($pdo,'models.manage');
+  out(all($pdo,"SELECT b.`key` AS band, ROUND(100*SUM(s.status='tp_hit')/NULLIF(COUNT(s.id),0),1) AS win_rate, COUNT(s.id) AS n FROM score_bands b LEFT JOIN signals s ON s.band=b.`key` AND s.status IN ('tp_hit','sl_hit') GROUP BY b.`key`,b.low ORDER BY b.low DESC"));
 
 default:
   fail('unknown action',404);

@@ -1,6 +1,7 @@
 """HTTP client for the central PHP API (server/api.php). No local database."""
 from __future__ import annotations
 import json, urllib.request, urllib.error
+from urllib.parse import quote
 
 class ApiError(Exception):
     pass
@@ -39,10 +40,18 @@ class ApiClient:
         return r
     def me(self): return self._call("me")
     def logout(self): return self._call("logout", {})
-    def signals(self, limit=200): return self._call("signals&limit=%d" % limit)
-    def signal(self, sid): return self._call("signal&id=" + sid)
-    def strategies(self): return self._call("strategies")
-    def users(self): return self._call("users")
+    def signals(self, limit=200, since=None):
+        url = "signals&limit=%d" % limit
+        if since: url += "&since=" + quote(str(since))
+        return self._call(url)
+    def signal(self, sid): return self._call("signal&id=" + quote(str(sid)))
+    def strategies(self, active_only=False):
+        return self._call("strategies" + ("&active_only=1" if active_only else ""))
+    def users(self, status=None, search=""):
+        url = "users"
+        if status: url += "&status=" + quote(str(status))
+        if search: url += "&search=" + quote(str(search))
+        return self._call(url)
     def plans(self): return self._call("plans")
     def settings(self): return self._call("settings")
     def setting_set(self, k, v): return self._call("setting_set", {"key": k, "value": v})
@@ -50,3 +59,7 @@ class ApiClient:
         return self._call("signal_status", {"id": sid, "status": st, "reason": reason, "result_r": result_r})
     def invoice_paid(self, iid, tx=None): return self._call("invoice_paid", {"id": iid, "tx_hash": tx})
     def password(self, new, old=None): return self._call("password", {"new": new, "old": old})
+    def audit_rows(self, limit=200, target=None):
+        url = "audit_list&limit=%d" % limit
+        if target: url += "&target=" + quote(str(target))
+        return self._call(url)

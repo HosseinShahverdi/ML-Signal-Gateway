@@ -18,8 +18,10 @@ def _data(win):
     if svc is not None and getattr(svc, "client", None) is not None:
         return svc.client
     if not hasattr(win, "_preview_data"):
-        from ...services.remote import ClientData, LocalClient
-        win._preview_data = ClientData(win.eng, LocalClient(win.eng))
+        from ...core.remote_engine import RemoteEngine
+        from ...services.remote import ApiClientAdapter, ClientData, LocalClient
+        api = ApiClientAdapter(win.eng) if isinstance(win.eng, RemoteEngine) else LocalClient(win.eng)
+        win._preview_data = ClientData(win.eng, api)
         win._preview_data.start()
     return win._preview_data
 

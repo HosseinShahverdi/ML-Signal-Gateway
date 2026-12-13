@@ -40,19 +40,36 @@ class SignalsScreen(Screen):
         self.dbody = W.vbox()
         self.detail.add(self.dbody, "stretch")
         g.add(1, W.scroll(self.detail))
-        # real-time-ish: poll the central API so new signals appear without manual refresh
+        # real-time-ish: poll the central API off the GUI thread; skip a tick if a fetch is running
+        self._since = None
+        self._busy = False
         self._poll = QTimer(self)
-        self._poll.timeout.connect(lambda: self.isVisible() and self.refresh("signals"))
+        self._poll.timeout.connect(self._tick)
         self._poll.start(8000)
+
+    def _tick(self):
+        if self._busy or not self.isVisible():
+            return
+        self._busy = True
+        run_async(lambda: self.e.signals(self.filter, min_score=self.min_score.value(), since=self._since),
+                  self._fetch_done)
+
+    def _fetch_done(self, rows, err):
+        self._busy = False
+        if err or rows is None:
+            return
+        if rows:
+            self._since = max((r.get("updated_at") or "") for r in rows) or self._since
+        self.refresh("signals", rows=rows)
 
     def _set_filter(self, f):
         self.filter = f
         self.refresh("signals")
 
-    def refresh(self, topic):
+    def refresh(self, topic, rows=None):
         if topic in ("show", "context") and self.win.ctx.get("select"):
             self.sel = self.win.ctx.pop("select")
-        self.rows = self.e.signals(self.filter, min_score=self.min_score.value())
+        self.rows = rows if rows is not None else self.e.signals(self.filter, min_score=self.min_score.value())
         data = []
         for s in self.rows:
             side_c = T.SUCCESS if s["side"] == "buy" else T.DANGER if s["side"] == "sell" else T.INFO
