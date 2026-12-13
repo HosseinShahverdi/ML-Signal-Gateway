@@ -131,6 +131,8 @@ class MainWindow(QMainWindow):
         if getattr(self.eng, "offline", False):
             self.banner.setText(tr("Offline: not connected to the server. Showing cached signals."))
             self.banner.setVisible(True)
+        if getattr(self, "_off_timer", None) is not None:
+            self._off_timer.stop()
         self._off_timer = QTimer(self)
         self._off_timer.timeout.connect(self._refresh_offline)
         self._off_timer.start(3000)
@@ -389,5 +391,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         if self.svc and not self.preview:
+            if getattr(self.svc, "client", None) is not None:
+                self.svc.client.stop()
             self.svc.stop()
         super().closeEvent(e)

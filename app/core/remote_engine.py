@@ -44,7 +44,7 @@ class RemoteEngine:
 
     # -- prefs (non-critical, local) --
     def _prefs_path(self):
-        d = Path(os.environ.get("PSB_DATA_DIR", Path.home() / ".psb")); d.mkdir(parents=True, exist_ok=True)
+        d = data_dir()
         return d / "ui_prefs.json"
     def _load_prefs(self):
         try: self._prefs = json.loads(self._prefs_path().read_text(encoding="utf-8"))

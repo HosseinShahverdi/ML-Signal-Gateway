@@ -102,6 +102,8 @@ def main(argv: list[str] | None = None) -> int:
         state["win"], state["svc"] = win, svc
 
         def signed_out():
+            if getattr(svc, "client", None) is not None:
+                svc.client.stop()
             svc.stop()
             win.hide()
             win.deleteLater()

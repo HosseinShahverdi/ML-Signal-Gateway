@@ -42,7 +42,7 @@ class SignalsScreen(Screen):
         g.add(1, W.scroll(self.detail))
         # real-time-ish: poll the central API so new signals appear without manual refresh
         self._poll = QTimer(self)
-        self._poll.timeout.connect(lambda: self.refresh("signals"))
+        self._poll.timeout.connect(lambda: self.isVisible() and self.refresh("signals"))
         self._poll.start(8000)
 
     def _set_filter(self, f):

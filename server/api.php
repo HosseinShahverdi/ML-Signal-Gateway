@@ -298,7 +298,7 @@ case 'models_delete':
   admin($pdo,'models.manage'); q($pdo,"DELETE FROM models WHERE id=?",[(int)($in['id']??0)]); out(['ok'=>true]);
 case 'models_set_status':
   admin($pdo,'models.manage'); $id=(int)($in['id']??0); $st=(string)($in['status']??'shadow');
-  if($st==='active'){ $sid=(int)(one($pdo,"SELECT strategy_id FROM models WHERE id=?",[$id])['strategy_id']??0); q($pdo,"UPDATE models SET status='archived' WHERE strategy_id=? AND status='active' AND id<>?",[$sid,$id]); }
+  if($st==='active'){ $row=one($pdo,"SELECT strategy_id FROM models WHERE id=?",[$id]); $sid=(int)($row?$row['strategy_id']:0); q($pdo,"UPDATE models SET status='archived' WHERE strategy_id=? AND status='active' AND id<>?",[$sid,$id]); }
   q($pdo,"UPDATE models SET status=? WHERE id=?",[$st,$id]); out(['ok'=>true]);
 
 
