@@ -175,11 +175,15 @@ case 'strategies_set_status':
   if($st==='active'){ $s=one($pdo,"SELECT style,test_alert_at FROM strategies WHERE id=?",[$id]); if(!$s||!$s['style']||!$s['test_alert_at']) fail('strategy needs a style and a test alert before activation',409); }
   q($pdo,"UPDATE strategies SET status=?,updated_at=? WHERE id=?",[$st,now(),$id]); out(['ok'=>true]);
 case 'users':
-  [$acc,$pm]=auth($pdo); need($pm,'users.manage');
-  out(all($pdo,"SELECT a.id,a.username,a.display_name,r.name role,a.status,a.last_seen_at
-        FROM accounts a JOIN roles r ON r.id=a.role_id WHERE a.status<>'deleted' ORDER BY a.username"));
+  admin($pdo,'users.manage');
+  $sql="SELECT * FROM v_user_overview WHERE 1=1"; $args=[];
+  $status=$_GET['status']??''; $search=$_GET['search']??'';
+  if($status==='pc') $sql.=" AND (has_pc=1 OR role='PC trader')";
+  elseif($status!==''){ $sql.=" AND status=?"; $args[]=$status; }
+  if($search!==''){ $sql.=" AND (username LIKE ? OR display_name LIKE ?)"; $args[]="%$search%"; $args[]="%$search%"; }
+  out(all($pdo,$sql." ORDER BY username",$args));
 case 'plans':
-  out(all($pdo,"SELECT * FROM v_plan_availability ORDER BY id"));
+  out(all($pdo,"SELECT p.*, v.sold, v.state FROM plans p JOIN v_plan_availability v ON v.id=p.id ORDER BY p.id"));
 case 'settings':
   [$acc,$pm]=auth($pdo); need($pm,'system.risk');
   out(all($pdo,"SELECT `key`,`value` FROM settings ORDER BY `key`"));
@@ -232,11 +236,17 @@ case 'roles_list':
   admin($pdo,'users.manage'); out(all($pdo,"SELECT id,name,is_system FROM roles ORDER BY id"));
 case 'permission_matrix':
   admin($pdo,'users.manage');
-  out(all($pdo,"SELECT r.id role_id,r.name role,p.`key`,COALESCE(rp.allowed,0) allowed FROM roles r CROSS JOIN permissions p LEFT JOIN role_permissions rp ON rp.role_id=r.id AND rp.permission_key=p.`key` ORDER BY r.id,p.`key`"));
+  out(['roles'=>all($pdo,"SELECT id,name,is_system FROM roles ORDER BY id"),
+       'perms'=>all($pdo,"SELECT `key`,section,name_en AS label_en,name_fa AS label_fa FROM permissions ORDER BY `key`"),
+       'cells'=>array_map(fn($r)=>[(int)$r['role_id'],$r['permission_key'],(int)$r['allowed']], all($pdo,"SELECT role_id,permission_key,allowed FROM role_permissions"))]);
 case 'user_get':
   admin($pdo,'users.manage'); out(one($pdo,"SELECT a.*,r.name role FROM accounts a JOIN roles r ON r.id=a.role_id WHERE a.id=?",[(int)($_GET['id']??0)])?:new stdClass);
 case 'user_counts':
-  admin($pdo,'users.manage'); out(one($pdo,"SELECT COUNT(*) total,SUM(status='active') active,SUM(status='pending') pending,SUM(status='suspended') suspended,SUM(status='banned') banned FROM accounts"));
+  admin($pdo,'users.manage');
+  $rows=all($pdo,"SELECT status,has_pc,role FROM v_user_overview");
+  $c=['all'=>count($rows),'pc'=>0,'active'=>0,'pending'=>0,'suspended'=>0,'banned'=>0];
+  foreach($rows as $r){ if($r['has_pc']||$r['role']==='PC trader') $c['pc']++; if(isset($c[$r['status']])) $c[$r['status']]++; }
+  out($c);
 case 'users_create':
   admin($pdo,'users.manage');
   $u=trim((string)($in['username']??'')); $pw=(string)($in['password']??''); $rid=(int)($in['role_id']??2); $dn=(string)($in['display_name']??$u);
@@ -266,7 +276,7 @@ case 'users_delete':
   if(one($pdo,"SELECT COUNT(*) c FROM accounts WHERE role_id=1 AND status='active' AND id<>?",[$id])['c']==0) fail('keep at least one active admin',409);
   q($pdo,"UPDATE accounts SET status='deleted' WHERE id=?",[$id]); q($pdo,"UPDATE sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL",[now(),$id]); out(['ok'=>true]);
 case 'codes_list':
-  admin($pdo,'codes.manage'); out(all($pdo,"SELECT c.id,c.label,r.name role,c.max_uses,c.used_count,c.expires_at,c.revoked_at FROM access_codes c JOIN roles r ON r.id=c.role_id ORDER BY c.id DESC"));
+  admin($pdo,'codes.manage'); out(all($pdo,"SELECT c.*,r.name role FROM access_codes c JOIN roles r ON r.id=c.role_id ORDER BY c.id DESC"));
 case 'codes_generate':
   admin($pdo,'codes.manage'); $rid=(int)($in['role_id']??2); if(!in_array($rid,[2,3],true)) fail('codes cannot create admins',400);
   $code=strtoupper(bin2hex(random_bytes(4))); $days=(int)($in['days']??7);
@@ -278,11 +288,13 @@ case 'codes_revoke':
 case 'codes_delete':
   admin($pdo,'codes.manage'); q($pdo,"DELETE FROM access_codes WHERE id=?",[(int)($in['id']??0)]); out(['ok'=>true]);
 case 'audit_list':
-  admin($pdo,'users.manage'); out(all($pdo,"SELECT * FROM audit_log ORDER BY id DESC LIMIT 200"));
+  admin($pdo,'users.manage'); $lim=min(1000,max(1,(int)($_GET['limit']??200))); $target=$_GET['target']??'';
+  if($target!=='') out(all($pdo,"SELECT * FROM audit_log WHERE target=? OR detail LIKE ? ORDER BY id DESC LIMIT $lim",[$target,"%$target%"]));
+  out(all($pdo,"SELECT * FROM audit_log ORDER BY id DESC LIMIT $lim"));
 case 'payment_methods_list':
   [$a,$pm]=auth($pdo); out(all($pdo,"SELECT * FROM payment_methods ORDER BY id"));
 case 'exchanges_list':
-  [$a,$pm]=auth($pdo); out(all($pdo,"SELECT * FROM exchanges ORDER BY id"));
+  auth($pdo); out(all($pdo,"SELECT e.*, (SELECT COUNT(*) FROM exchange_connections c WHERE c.exchange_id=e.id AND c.status='ok') AS members FROM exchanges e ORDER BY e.id"));
 case 'invoices_create':
   admin($pdo,'billing.manage');
   $ref='INV-'.strtoupper(bin2hex(random_bytes(3)));
@@ -317,7 +329,7 @@ case 'announcements_delete':
 case 'announcements_pin':
   admin($pdo,'system.content'); q($pdo,"UPDATE announcements SET pinned=? WHERE id=?",[(int)($in['pinned']??1),(int)($in['id']??0)]); out(['ok'=>true]);
 case 'legal_list':
-  [$a,$pm]=auth($pdo); out(all($pdo,"SELECT * FROM legal_documents ORDER BY doc_key,version DESC"));
+  auth($pdo); out(all($pdo,"SELECT d.*, (SELECT COUNT(*) FROM legal_acceptances la WHERE la.document_id=d.id) AS accepted FROM legal_documents d WHERE d.id IN (SELECT MAX(id) FROM legal_documents GROUP BY doc_key) ORDER BY d.id"));
 case 'legal_get':
   [$a,$pm]=auth($pdo); out(one($pdo,"SELECT * FROM legal_documents WHERE id=?",[(int)($_GET['id']??0)])?:new stdClass);
 case 'legal_create':
