@@ -26,57 +26,26 @@ class ApiClientAdapter:
 
 
 class RemoteClient:
+    """Legacy name kept for compatibility; delegates to the central ?action= API (no /api/* paths)."""
     def __init__(self, base_url: str, token: str | None = None):
-        self.base = base_url.rstrip("/")
-        if not self.base.startswith("http"):
-            self.base = "http://" + self.base
+        from ..core.api import ApiClient
+        self.api = ApiClient(base_url)
+        self.api.token = token
+        self.base = self.api.base
         self.token = token
 
-    def _call(self, method: str, path: str, data: dict | None = None) -> dict:
-        h = {"Authorization": f"Bearer {self.token}"} if self.token else {}
-        try:
-            r = request(method, f"{self.base}{path}", data, headers=h, timeout=8)
-        except NetError as e:
-            msg = str(e)
-            if msg.startswith("HTTP"):
-                try:
-                    body = json.loads(msg.split(": ", 1)[1])
-                    raise NetError(body.get("error") or msg) from e
-                except (ValueError, IndexError):
-                    pass
-            raise
-        if isinstance(r, dict) and r.get("code", 200) >= 400:
-            raise NetError(r.get("error", "error"))
-        return r
-
     def login(self, username: str, password: str) -> dict:
-        r = self._call("POST", "/api/login", {"username": username, "password": password})
+        r = self.api.login(username, password)
         self.token = r["token"]
         return r
 
-    def me(self) -> dict:
-        return self._call("GET", "/api/me")
-
-    def signals(self) -> list[dict]:
-        return self._call("GET", "/api/signals")["signals"]
-
-    def orders(self) -> list[dict]:
-        return self._call("GET", "/api/orders")["orders"]
-
-    def save_autotrade(self, data: dict) -> None:
-        self._call("PUT", "/api/autotrade", data)
-
-    def report_order(self, data: dict) -> None:
-        self._call("POST", "/api/orders", data)
-
-    def change_password(self, new: str, old: str | None) -> None:
-        self._call("PUT", "/api/password", {"new": new, "old": old})
-
-    def logout(self) -> None:
-        try:
-            self._call("POST", "/api/logout")
-        except NetError:
-            pass
+    def me(self) -> dict: return self.api.me()
+    def signals(self) -> list: return self.api.signals()
+    def orders(self) -> list: return self.api._call("orders_list")
+    def save_autotrade(self, data: dict) -> None: self.api._call("client_save_autotrade", data)
+    def report_order(self, data: dict) -> None: self.api._call("client_report_order", data)
+    def change_password(self, new: str, old: str | None) -> None: self.api.password(new, old)
+    def logout(self) -> None: self.api.logout()
 
 
 class LocalClient:

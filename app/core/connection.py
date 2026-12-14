@@ -32,8 +32,16 @@ def load() -> dict:
             pass
     return {}
 
+def _normalize(u: str) -> str:
+    u = (u or "").strip().rstrip("/")
+    if not u:
+        return ""
+    if "api.php" not in u:
+        u += "/api.php"
+    return u
+
 def api_url() -> str:
-    return (os.environ.get("PSB_API_URL") or load().get("api_url") or "").strip()
+    return _normalize(os.environ.get("PSB_API_URL") or load().get("api_url") or "")
 
 def save_api_url(url: str) -> None:
     p = user_config_path()
@@ -41,5 +49,5 @@ def save_api_url(url: str) -> None:
         d = json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         d = {}
-    d["api_url"] = url.strip()
+    d["api_url"] = _normalize(url)
     p.write_text(json.dumps(d, indent=2), encoding="utf-8")
