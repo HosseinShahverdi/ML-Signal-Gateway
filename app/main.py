@@ -64,7 +64,18 @@ def main(argv: list[str] | None = None) -> int:
     for note in bootstrap.check_prereqs():
         bootstrap.LOG.warning(note)
 
+    from .core import connection as _conn
     url = api_url()
+    _kind, _path = _conn.source()
+    bootstrap.LOG.info("API URL %s from %s (%s)", url, _kind, _path)
+    state_note = {"toast": None}
+    if _kind == "user" and url:
+        # stale override from an old build? fall back to the bundled URL for this run (the file is kept)
+        _bundled = _conn.bundled_url()
+        if _bundled and _bundled != url and not _conn.healthy(url) and _conn.healthy(_bundled):
+            bootstrap.LOG.warning("saved API URL unreachable; using bundled %s", _bundled)
+            url = _bundled
+            state_note["toast"] = "Saved server unreachable; using the bundled server URL."
     if not url:
         from PySide6.QtWidgets import QDialog
         from .ui.auth import ServerSetupDialog
@@ -110,6 +121,9 @@ def main(argv: list[str] | None = None) -> int:
             QTimer.singleShot(0, lambda: open_console(False))
         win.signed_out.connect(signed_out)
         win.show()
+        if state_note["toast"]:
+            from .core.i18n import tr
+            win.toast(tr(state_note["toast"]), ms=6000)
         win.raise_()
         win.activateWindow()
         if first and not args.no_intro:

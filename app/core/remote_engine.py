@@ -27,8 +27,8 @@ _INT = {"id","strategy_id","model_id","dataset_id","account_id","role_id","plan_
         "score","model_score","min_score","baseline_score","devices","exchanges","members","accepted","version",
         "require_reaccept","show_at_signup","max_exchanges","max_devices","used_count","max_uses","reads",
         "f_mobile_signals","f_crypto_autotrade","f_pc_mt5_autotrade","f_arbitrage","is_system","is_baseline",
-        "has_pc","success","n","all","pc","active","pending","suspended",        "banned","expiry_max_age_min","rows","count","attempts","used_count",
-        "arb_max_life_s","max_open_trades","paused","confirmations","leg_no"}
+        "has_pc","success","n","all","pc","active","pending","suspended","banned","expiry_max_age_min",
+        "arb_max_life_s","max_open_trades","paused","confirmations","leg_no","low","high","rows","count","attempts"}
 _FLOAT = {"price","amount","entry","sl","tp","last_price","result_r","risk_pct","expiry_max_pct","expiry_max_atr",
           "arb_min_net_edge_pct","auc","f1","lift_pct","label_rate","win_rate","volume","wr80","wr_all","wr_low","v"}
 
@@ -201,7 +201,8 @@ class RemoteEngine:
             cum += float(r["result_r"] or 0); out.append(cum)
         return out
     def band_stats(self):
-        return [[r["band"], float(r["win_rate"] or 0), int(r["n"])] for r in self._rows("stats_bands")]
+        return [(f"{int(r['low'])}-{int(r['high'])}", int(round(float(r["win_rate"] or 0))), int(r["n"] or 0))
+                for r in self._rows("stats_bands")]
 
     _SIG_DEFAULTS = {"execution": "sent_only", "note": None, "band_color": "#8A8A8A", "style": "", "market": "",
                      "strategy": "", "timeframe": None, "model_score": 0, "is_baseline": 1, "flags": [],
@@ -215,7 +216,9 @@ class RemoteEngine:
         url = "signals&limit=%d" % limit
         if since: url += "&since=" + quote(str(since))
         try:
-            rows = self._act(url); self.offline = False; offline_cache.save(rows)
+            rows = self._act(url); self.offline = False
+            if since is None:
+                offline_cache.save(rows)
         except ApiError:
             self.offline = True; rows = offline_cache.load()
         rows = [self._augment(_norm(dict(r))) for r in rows]

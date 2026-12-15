@@ -173,19 +173,23 @@ class ScoreChip(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        c = QColor(score_color(self.score))
-        p.setBrush(c)
-        p.setPen(Qt.NoPen)
-        p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), 4, 4)
-        p.setPen(QColor("#FFFFFF") if self.score < 70 or self.score > 85 else QColor("#10131F"))
-        f = QFont(self.font())
-        f.setPixelSize(10)
-        f.setBold(True)
-        p.setFont(f)
-        p.drawText(self.rect(), Qt.AlignCenter, num(self.score))
-        p.end()
-
+        try:
+            p.setRenderHint(QPainter.Antialiasing)
+            c = QColor(score_color(self.score))
+            p.setBrush(c)
+            p.setPen(Qt.NoPen)
+            p.drawRoundedRect(QRectF(0, 0, self.width(), self.height()), 4, 4)
+            p.setPen(QColor("#FFFFFF") if self.score < 70 or self.score > 85 else QColor("#10131F"))
+            f = QFont(self.font())
+            f.setPixelSize(10)
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(self.rect(), Qt.AlignCenter, num(self.score))
+        except Exception:
+            import logging
+            logging.getLogger("psb").exception("paint failed: %s", type(self).__name__)
+        finally:
+            p.end()
 
 class ScoreRing(QWidget):
     """Score ring (44 px in detail) with arc proportional to the score."""
@@ -197,22 +201,26 @@ class ScoreRing(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.stroke, self.stroke, self.width() - 2 * self.stroke, self.height() - 2 * self.stroke)
-        p.setPen(QPen(QColor(pal().border), self.stroke))
-        p.drawEllipse(r)
-        pen = QPen(QColor(score_color(self.score)), self.stroke)
-        pen.setCapStyle(Qt.RoundCap)
-        p.setPen(pen)
-        p.drawArc(r, 90 * 16, int(-360 * 16 * self.score / 100))
-        f = QFont(self.font())
-        f.setPixelSize(int(self.height() * 0.34))
-        f.setBold(True)
-        p.setFont(f)
-        p.setPen(QColor(pal().text))
-        p.drawText(self.rect(), Qt.AlignCenter, num(self.score))
-        p.end()
-
+        try:
+            p.setRenderHint(QPainter.Antialiasing)
+            r = QRectF(self.stroke, self.stroke, self.width() - 2 * self.stroke, self.height() - 2 * self.stroke)
+            p.setPen(QPen(QColor(pal().border), self.stroke))
+            p.drawEllipse(r)
+            pen = QPen(QColor(score_color(self.score)), self.stroke)
+            pen.setCapStyle(Qt.RoundCap)
+            p.setPen(pen)
+            p.drawArc(r, 90 * 16, int(-360 * 16 * self.score / 100))
+            f = QFont(self.font())
+            f.setPixelSize(int(self.height() * 0.34))
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor(pal().text))
+            p.drawText(self.rect(), Qt.AlignCenter, num(self.score))
+        except Exception:
+            import logging
+            logging.getLogger("psb").exception("paint failed: %s", type(self).__name__)
+        finally:
+            p.end()
 
 class Badge(QLabel):
     COLORS = {
@@ -273,16 +281,21 @@ class Toggle(QCheckBox):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        on = self.isChecked()
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(pal().accent if on else pal().border))
-        p.drawRoundedRect(QRectF(0, 0, 28, 16), 8, 8)
-        p.setBrush(QColor("#FFFFFF"))
-        rtl = self.layoutDirection() == Qt.RightToLeft
-        x = (14 if on else 2) if not rtl else (2 if on else 14)
-        p.drawEllipse(QRectF(x, 2, 12, 12))
-        p.end()
+        try:
+            p.setRenderHint(QPainter.Antialiasing)
+            on = self.isChecked()
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(pal().accent if on else pal().border))
+            p.drawRoundedRect(QRectF(0, 0, 28, 16), 8, 8)
+            p.setBrush(QColor("#FFFFFF"))
+            rtl = self.layoutDirection() == Qt.RightToLeft
+            x = (14 if on else 2) if not rtl else (2 if on else 14)
+            p.drawEllipse(QRectF(x, 2, 12, 12))
+        except Exception:
+            import logging
+            logging.getLogger("psb").exception("paint failed: %s", type(self).__name__)
+        finally:
+            p.end()
 
     def hitButton(self, pos):
         return self.rect().contains(pos)
@@ -472,33 +485,37 @@ class BandBars(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        f = QFont(self.font())
-        f.setPixelSize(10)
-        p.setFont(f)
-        rtl = is_rtl()
-        label_w, val_w = 46, 70 if self.show_n else 34
-        bar_w = self.width() - label_w - val_w - 8
-        for i, (band, pct, n) in enumerate(self.stats):
-            y = i * 18 + 3
-            mid = int(band.split("-")[0])
-            color = QColor(score_color(mid + 9))
-            bx = (val_w + 4) if rtl else label_w
-            p.setPen(QColor(pal().muted))
-            lab_rect = QRectF(self.width() - label_w if rtl else 0, y, label_w, 12)
-            p.drawText(lab_rect, Qt.AlignVCenter | (Qt.AlignRight if rtl else Qt.AlignLeft), num(band))
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(pal().row))
-            p.drawRoundedRect(QRectF(bx, y + 2, bar_w, 8), 3, 3)
-            p.setBrush(color)
-            w = bar_w * pct / 100
-            p.drawRoundedRect(QRectF(bx + (bar_w - w if rtl else 0), y + 2, w, 8), 3, 3)
-            p.setPen(QColor(pal().text))
-            txt = f"{num(pct)}%" + (f"  n={num(n)}" if self.show_n else "")
-            p.drawText(QRectF(0 if rtl else self.width() - val_w, y, val_w, 12),
-                       Qt.AlignVCenter | (Qt.AlignLeft if rtl else Qt.AlignRight), txt)
-        p.end()
-
+        try:
+            p.setRenderHint(QPainter.Antialiasing)
+            f = QFont(self.font())
+            f.setPixelSize(10)
+            p.setFont(f)
+            rtl = is_rtl()
+            label_w, val_w = 46, 70 if self.show_n else 34
+            bar_w = self.width() - label_w - val_w - 8
+            for i, (band, pct, n) in enumerate(self.stats):
+                y = i * 18 + 3
+                mid = int(band.split("-")[0])
+                color = QColor(score_color(mid + 9))
+                bx = (val_w + 4) if rtl else label_w
+                p.setPen(QColor(pal().muted))
+                lab_rect = QRectF(self.width() - label_w if rtl else 0, y, label_w, 12)
+                p.drawText(lab_rect, Qt.AlignVCenter | (Qt.AlignRight if rtl else Qt.AlignLeft), num(band))
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(pal().row))
+                p.drawRoundedRect(QRectF(bx, y + 2, bar_w, 8), 3, 3)
+                p.setBrush(color)
+                w = bar_w * pct / 100
+                p.drawRoundedRect(QRectF(bx + (bar_w - w if rtl else 0), y + 2, w, 8), 3, 3)
+                p.setPen(QColor(pal().text))
+                txt = f"{num(pct)}%" + (f"  n={num(n)}" if self.show_n else "")
+                p.drawText(QRectF(0 if rtl else self.width() - val_w, y, val_w, 12),
+                           Qt.AlignVCenter | (Qt.AlignLeft if rtl else Qt.AlignRight), txt)
+        except Exception:
+            import logging
+            logging.getLogger("psb").exception("paint failed: %s", type(self).__name__)
+        finally:
+            p.end()
 
 class EquityChart(QWidget):
     """Tiny equity line chart. Time axis always runs left to right (also in RTL)."""
@@ -511,30 +528,33 @@ class EquityChart(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        allv = [v for s in self.series for v in s]
-        if len([1 for s in self.series if len(s) > 1]) == 0:
-            p.setPen(QColor(pal().muted))
-            p.drawText(self.rect(), Qt.AlignCenter, tr("No closed signals yet"))
+        try:
+            p.setRenderHint(QPainter.Antialiasing)
+            allv = [v for s in self.series for v in s]
+            if len([1 for s in self.series if len(s) > 1]) == 0:
+                p.setPen(QColor(pal().muted))
+                p.drawText(self.rect(), Qt.AlignCenter, tr("No closed signals yet"))
+                return
+            lo, hi = min(allv), max(allv)
+            w, h = self.width() - 4, self.height() - 6
+            p.setPen(QPen(QColor(pal().border), 1, Qt.DashLine))
+            for k in range(1, 4):
+                y = 3 + h * k / 4
+                p.drawLine(2, int(y), int(w), int(y))
+            for s, c in zip(self.series, self.colors):
+                if len(s) < 2:
+                    continue
+                pen = QPen(QColor(c), 1.6)
+                p.setPen(pen)
+                n = len(s)
+                pts = [(2 + w * i / (n - 1), 3 + h - (v - lo) / ((hi - lo) or 1) * h) for i, v in enumerate(s)]
+                for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+                    p.drawLine(int(x0), int(y0), int(x1), int(y1))
+        except Exception:
+            import logging
+            logging.getLogger("psb").exception("paint failed: %s", type(self).__name__)
+        finally:
             p.end()
-            return
-        lo, hi = min(allv), max(allv)
-        w, h = self.width() - 4, self.height() - 6
-        p.setPen(QPen(QColor(pal().border), 1, Qt.DashLine))
-        for k in range(1, 4):
-            y = 3 + h * k / 4
-            p.drawLine(2, int(y), int(w), int(y))
-        for s, c in zip(self.series, self.colors):
-            if len(s) < 2:
-                continue
-            pen = QPen(QColor(c), 1.6)
-            p.setPen(pen)
-            n = len(s)
-            pts = [(2 + w * i / (n - 1), 3 + h - (v - lo) / ((hi - lo) or 1) * h) for i, v in enumerate(s)]
-            for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-                p.drawLine(int(x0), int(y0), int(x1), int(y1))
-        p.end()
-
 
 class ScoreScale(QWidget):
     """Red-to-green gradient bar with band edges (the only gradient in the design)."""
@@ -545,22 +565,26 @@ class ScoreScale(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        g = QLinearGradient(0, 0, self.width(), 0)
-        for s, c in T.SCORE_STOPS:
-            g.setColorAt((s - 1) / 99, QColor(c))
-        p.setBrush(g)
-        p.setPen(Qt.NoPen)
-        p.drawRoundedRect(QRectF(0, 0, self.width(), 10), 5, 5)
-        f = QFont(self.font())
-        f.setPixelSize(9)
-        p.setFont(f)
-        p.setPen(QColor(pal().muted))
-        for v in (1, 20, 40, 60, 80, 100):
-            x = (v - 1) / 99 * (self.width() - 14)
-            p.drawText(QRectF(x, 13, 24, 12), Qt.AlignLeft, str(v))
-        p.end()
-
+        try:
+            p.setRenderHint(QPainter.Antialiasing)
+            g = QLinearGradient(0, 0, self.width(), 0)
+            for s, c in T.SCORE_STOPS:
+                g.setColorAt((s - 1) / 99, QColor(c))
+            p.setBrush(g)
+            p.setPen(Qt.NoPen)
+            p.drawRoundedRect(QRectF(0, 0, self.width(), 10), 5, 5)
+            f = QFont(self.font())
+            f.setPixelSize(9)
+            p.setFont(f)
+            p.setPen(QColor(pal().muted))
+            for v in (1, 20, 40, 60, 80, 100):
+                x = (v - 1) / 99 * (self.width() - 14)
+                p.drawText(QRectF(x, 13, 24, 12), Qt.AlignLeft, str(v))
+        except Exception:
+            import logging
+            logging.getLogger("psb").exception("paint failed: %s", type(self).__name__)
+        finally:
+            p.end()
 
 class PriceLadder(QWidget):
     """SL - Entry - TP ladder with live price and the expiry band."""
@@ -573,39 +597,43 @@ class PriceLadder(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        lo, hi = min(self.sl, self.tp), max(self.sl, self.tp)
-        span = (hi - lo) or 1
-        w = self.width() - 20
-        x = lambda v: 10 + (v - lo) / span * w
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(pal().row))
-        p.drawRoundedRect(QRectF(10, 16, w, 6), 3, 3)
-        d = self.entry * self.band_pct / 100
-        band = QColor(T.INFO)
-        band.setAlpha(60)
-        p.setBrush(band)
-        p.drawRect(QRectF(x(self.entry - d), 14, max(2, x(self.entry + d) - x(self.entry - d)), 10))
-        f = QFont(self.font())
-        f.setPixelSize(9)
-        p.setFont(f)
-        W_ = self.width()
-        box = lambda cx: QRectF(max(0, min(W_ - 80, cx - 40)), 0, 80, 12)
-        for v, c, lab in ((self.sl, T.DANGER, "SL"), (self.entry, pal().text, tr("Entry")), (self.tp, T.SUCCESS, "TP")):
-            p.setBrush(QColor(c))
-            p.drawEllipse(QRectF(x(v) - 4, 15, 8, 8))
-            p.setPen(QColor(c))
-            r = box(x(v))
-            align = Qt.AlignLeft if r.left() == 0 else Qt.AlignRight if r.right() >= W_ else Qt.AlignCenter
-            p.drawText(r, align | Qt.AlignVCenter, f"{lab} {v:g}")
+        try:
+            p.setRenderHint(QPainter.Antialiasing)
+            lo, hi = min(self.sl, self.tp), max(self.sl, self.tp)
+            span = (hi - lo) or 1
+            w = self.width() - 20
+            x = lambda v: 10 + (v - lo) / span * w
             p.setPen(Qt.NoPen)
-        p.setPen(QPen(QColor(T.WARNING), 2))
-        nx = max(10, min(10 + w, x(self.now)))
-        p.drawLine(int(nx), 10, int(nx), 28)
-        r = box(nx).translated(0, 29)
-        p.drawText(r, Qt.AlignCenter, f"{tr('Now')} {self.now:g}")
-        p.end()
-
+            p.setBrush(QColor(pal().row))
+            p.drawRoundedRect(QRectF(10, 16, w, 6), 3, 3)
+            d = self.entry * self.band_pct / 100
+            band = QColor(T.INFO)
+            band.setAlpha(60)
+            p.setBrush(band)
+            p.drawRect(QRectF(x(self.entry - d), 14, max(2, x(self.entry + d) - x(self.entry - d)), 10))
+            f = QFont(self.font())
+            f.setPixelSize(9)
+            p.setFont(f)
+            W_ = self.width()
+            box = lambda cx: QRectF(max(0, min(W_ - 80, cx - 40)), 0, 80, 12)
+            for v, c, lab in ((self.sl, T.DANGER, "SL"), (self.entry, pal().text, tr("Entry")), (self.tp, T.SUCCESS, "TP")):
+                p.setBrush(QColor(c))
+                p.drawEllipse(QRectF(x(v) - 4, 15, 8, 8))
+                p.setPen(QColor(c))
+                r = box(x(v))
+                align = Qt.AlignLeft if r.left() == 0 else Qt.AlignRight if r.right() >= W_ else Qt.AlignCenter
+                p.drawText(r, align | Qt.AlignVCenter, f"{lab} {v:g}")
+                p.setPen(Qt.NoPen)
+            p.setPen(QPen(QColor(T.WARNING), 2))
+            nx = max(10, min(10 + w, x(self.now)))
+            p.drawLine(int(nx), 10, int(nx), 28)
+            r = box(nx).translated(0, 29)
+            p.drawText(r, Qt.AlignCenter, f"{tr('Now')} {self.now:g}")
+        except Exception:
+            import logging
+            logging.getLogger("psb").exception("paint failed: %s", type(self).__name__)
+        finally:
+            p.end()
 
 def band_text(score: int) -> str:
     return tr({"strong": "STRONG", "good": "GOOD", "caution": "CAUTION", "risky": "RISKY",

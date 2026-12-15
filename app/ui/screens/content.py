@@ -375,8 +375,12 @@ class SettingsScreen(Screen):
         self.srv = QLineEdit(_conn.api_url())
         self.srv.setLayoutDirection(Qt.LeftToRight)
         self.srv.setPlaceholderText("https://your-host/psb/api.php")
+        kind, path = _conn.source()
+        self.srv_src = W.label(tr("Source: {k} ({p})", k=kind, p=path), "Small", wrap_=True)
         sv.add(W.kv_grid([("API URL", self.srv)], key_w=110),
-               W.hbox(W.button(tr("Save server"), "check", "Primary", self._save_server), "stretch"),
+               self.srv_src,
+               W.hbox(W.button(tr("Save server"), "check", "Primary", self._save_api_server),
+                      W.button(tr("Reset to default"), "refresh-cw", "Ghost", self._reset_server), "stretch"),
                W.muted(tr("The client always talks to this central server. Saved on this PC; no local database.")))
         self.audit = W.Card(tr("Audit log"), "terminal", W.label(tr("append-only"), "Muted"))
         self.audit_txt = QPlainTextEdit()
@@ -492,10 +496,20 @@ class SettingsScreen(Screen):
         if ChangePasswordDialog(self.e, forced=False).exec():
             self.toast(tr("Password changed."))
 
-    def _save_server(self):
+    def _save_api_server(self):
         from ...core import connection as _conn
         _conn.save_api_url(self.srv.text())
+        kind, path = _conn.source()
+        self.srv_src.setText(tr("Source: {k} ({p})", k=kind, p=path))
         self.toast(tr("Server saved. Restart PSB to reconnect."))
+
+    def _reset_server(self):
+        from ...core import connection as _conn
+        url = _conn.reset_to_default()
+        self.srv.setText(url)
+        kind, path = _conn.source()
+        self.srv_src.setText(tr("Source: {k} ({p})", k=kind, p=path))
+        self.toast(tr("Reset to the bundled server URL. Restart PSB to apply."))
 
     def _save_update(self):
         self.e.set_setting("update.repo", self.repo.text().strip())

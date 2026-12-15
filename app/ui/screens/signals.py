@@ -43,6 +43,7 @@ class SignalsScreen(Screen):
         # real-time-ish: poll the central API off the GUI thread; skip a tick if a fetch is running
         self._since = None
         self._busy = False
+        self._by_id = {}
         self._poll = QTimer(self)
         self._poll.timeout.connect(self._tick)
         self._poll.start(8000)
@@ -58,18 +59,40 @@ class SignalsScreen(Screen):
         self._busy = False
         if err or rows is None:
             return
-        if rows:
-            self._since = max((r.get("updated_at") or "") for r in rows) or self._since
-        self.refresh("signals", rows=rows)
+        if not rows:
+            return
+        if all(self._by_id.get(r["id"]) == r for r in rows):
+            return
+        for r in rows:
+            self._by_id[r["id"]] = r
+        self._since = max((r.get("updated_at") or "") for r in rows) or self._since
+        merged = sorted(self._by_id.values(),
+                        key=lambda r: (bool(r.get("pinned")), r.get("published_at") or ""), reverse=True)
+        self.refresh("signals", rows=merged)
 
     def _set_filter(self, f):
         self.filter = f
+        self._by_id = {}
+        self._since = None
         self.refresh("signals")
 
     def refresh(self, topic, rows=None):
         if topic in ("show", "context") and self.win.ctx.get("select"):
             self.sel = self.win.ctx.pop("select")
-        self.rows = rows if rows is not None else self.e.signals(self.filter, min_score=self.min_score.value())
+        if rows is None:
+            self._by_id = {}
+            self._since = None
+            rows = self.e.signals(self.filter, min_score=self.min_score.value())
+            for r in rows:
+                self._by_id[r["id"]] = r
+        f = self.filter
+        if f == "Forex": rows = [r for r in rows if r.get("market") == "forex"]
+        elif f == "Crypto": rows = [r for r in rows if r.get("market") == "crypto"]
+        elif f == "Arbitrage": rows = [r for r in rows if r.get("side") == "arb" or r.get("style") == "arbitrage"]
+        elif f == "In trade": rows = [r for r in rows if r.get("status") == "in_trade"]
+        elif f == "Waiting": rows = [r for r in rows if r.get("status") == "waiting_entry"]
+        rows = [r for r in rows if (r.get("score") or 0) >= self.min_score.value()]
+        self.rows = rows
         data = []
         for s in self.rows:
             side_c = T.SUCCESS if s["side"] == "buy" else T.DANGER if s["side"] == "sell" else T.INFO

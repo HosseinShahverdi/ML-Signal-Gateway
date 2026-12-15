@@ -131,7 +131,7 @@ case 'signals':
   $since=(string)($_GET['since']??'');
   $sql="SELECT f.*, s.strategy_id, s.model_score, s.flags, s.last_price, s.updated_at FROM v_signal_feed f JOIN signals s ON s.id=f.id";
   $args=[];
-  if($since!==''){ $sql.=" WHERE s.updated_at>?"; $args[]=$since; }
+  if($since!==''){ $sql.=" WHERE s.updated_at>=?"; $args[]=$since; }
   out(all($pdo,$sql." ORDER BY f.published_at DESC LIMIT $lim",$args));
 case 'signal':
   [$acc,$pm]=auth($pdo); need($pm,'signals.view');
@@ -314,12 +314,14 @@ case 'signals_deliveries':
 case 'orders_list':
   [$a,$pm]=auth($pdo); need($pm,'signals.view'); out(all($pdo,"SELECT * FROM orders ORDER BY id DESC LIMIT 200"));
 case 'signals_pin':
-  admin($pdo,'signals.manage'); q($pdo,"UPDATE signals SET pinned=? WHERE id=?",[(int)($in['pinned']??1),(string)($in['id']??'')]); out(['ok'=>true]);
+  admin($pdo,'signals.manage');
+  q($pdo,"UPDATE signals SET pinned=?,updated_at=? WHERE id=?",[(int)($in['pinned']??1),now(),(string)($in['id']??'')]);
+  out(['ok'=>true]);
 case 'signals_invalidate':
   admin($pdo,'signals.manage'); $id=(string)($in['id']??'');
   $s=one($pdo,"SELECT status FROM signals WHERE id=?",[$id]); if(!$s) fail('not found',404);
   if(in_array($s['status'],['tp_hit','sl_hit','expired','cancelled'],true)) fail('closed signal cannot change status',409);
-  q($pdo,"UPDATE signals SET status='cancelled',status_reason=?,closed_at=? WHERE id=?",[(string)($in['reason']??'invalidated'),now(),$id]);
+  q($pdo,"UPDATE signals SET status='cancelled',status_reason=?,closed_at=?,updated_at=? WHERE id=?",[(string)($in['reason']??'invalidated'),now(),now(),$id]);
   q($pdo,"INSERT INTO signal_events (signal_id,from_status,to_status,reason) VALUES (?,?, 'cancelled',?)",[$id,$s['status'],(string)($in['reason']??'invalidated')]);
   out(['ok'=>true]);
 case 'announcements_list':
@@ -440,7 +442,7 @@ case 'stats_equity':
   out(all($pdo,"SELECT closed_at, result_r FROM signals WHERE status IN ('tp_hit','sl_hit') AND closed_at>=? ORDER BY closed_at",[gmdate('Y-m-d H:i:s',time()-86400*$d)]));
 case 'stats_bands':
   admin($pdo,'models.manage');
-  out(all($pdo,"SELECT b.`key` AS band, ROUND(100*SUM(s.status='tp_hit')/NULLIF(COUNT(s.id),0),1) AS win_rate, COUNT(s.id) AS n FROM score_bands b LEFT JOIN signals s ON s.band=b.`key` AND s.status IN ('tp_hit','sl_hit') GROUP BY b.`key`,b.low ORDER BY b.low DESC"));
+  out(all($pdo,"SELECT b.`key` AS band, b.low, b.high, ROUND(100*SUM(s.status='tp_hit')/NULLIF(COUNT(s.id),0),1) AS win_rate, COUNT(s.id) AS n FROM score_bands b LEFT JOIN signals s ON s.band=b.`key` AND s.status IN ('tp_hit','sl_hit') GROUP BY b.`key`,b.low,b.high ORDER BY b.low DESC"));
 
 default:
   fail('unknown action',404);

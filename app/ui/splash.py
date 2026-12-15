@@ -86,84 +86,88 @@ class SplashIntro(QWidget):
     # -- painting ---------------------------------------------------------------------
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-        W, H = self.width(), self.height()
-        scale = 1.0 + 0.12 * self.pop
-        p.translate(W / 2, H / 2)
-        p.scale(scale, scale)
-        p.translate(-W / 2, -H / 2)
+        try:
+            p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+            W, H = self.width(), self.height()
+            scale = 1.0 + 0.12 * self.pop
+            p.translate(W / 2, H / 2)
+            p.scale(scale, scale)
+            p.translate(-W / 2, -H / 2)
 
-        # card (white, so the navy/red logo keeps its contrast in both themes)
-        card_in = _ease(_seg(self.p, 0.0, 0.18), QEasingCurve.OutCubic)
-        card = QRectF(20, 20, W - 40, H - 40)
-        p.setOpacity(card_in)
-        p.setPen(QColor("#E1E4EE"))
-        p.setBrush(QColor("#FFFFFF"))
-        p.drawRoundedRect(card, 14, 14)
+            # card (white, so the navy/red logo keeps its contrast in both themes)
+            card_in = _ease(_seg(self.p, 0.0, 0.18), QEasingCurve.OutCubic)
+            card = QRectF(20, 20, W - 40, H - 40)
+            p.setOpacity(card_in)
+            p.setPen(QColor("#E1E4EE"))
+            p.setBrush(QColor("#FFFFFF"))
+            p.drawRoundedRect(card, 14, 14)
 
-        # Layout (no overlaps): mark 52-188, wordmark 206-306, red rule 318, subtitle 330, status 352, bar 380
-        t = _seg(self.p, 0.05, 0.42)
-        s = _ease(t, QEasingCurve.OutBack)
-        rot = -24 * (1 - _ease(t, QEasingCurve.OutCubic))
-        mh = 136
-        mw = mh * self.mark.width() / self.mark.height()
-        cx, cy = W / 2, 120
-        p.save()
-        p.setOpacity(min(1.0, t * 1.6))
-        p.translate(cx, cy)
-        p.rotate(rot)
-        p.scale(max(0.01, 0.35 + 0.65 * s), max(0.01, 0.35 + 0.65 * s))
-        off = 36 * (1 - _ease(t, QEasingCurve.OutCubic))
-        p.drawPixmap(QRectF(-mw / 2 - off, -mh / 2 + off, mw, mh), self.mark, QRectF(self.mark.rect()))
-        p.restore()
-
-        # wordmark: clip-reveal left to right, slight rise
-        w = _ease(_seg(self.p, 0.36, 0.64), QEasingCurve.OutCubic)
-        ww = 210
-        wh = ww * self.word.height() / self.word.width()
-        if w > 0:
-            r = QRectF(cx - ww / 2, 206 + 8 * (1 - w), ww, wh)
+            # Layout (no overlaps): mark 52-188, wordmark 206-306, red rule 318, subtitle 330, status 352, bar 380
+            t = _seg(self.p, 0.05, 0.42)
+            s = _ease(t, QEasingCurve.OutBack)
+            rot = -24 * (1 - _ease(t, QEasingCurve.OutCubic))
+            mh = 136
+            mw = mh * self.mark.width() / self.mark.height()
+            cx, cy = W / 2, 120
             p.save()
-            p.setOpacity(1.0)
-            clip = QPainterPath()
-            clip.addRect(QRectF(r.left(), r.top() - 4, r.width() * w, r.height() + 8))
-            p.setClipPath(clip)
-            p.drawPixmap(r, self.word, QRectF(self.word.rect()))
+            p.setOpacity(min(1.0, t * 1.6))
+            p.translate(cx, cy)
+            p.rotate(rot)
+            p.scale(max(0.01, 0.35 + 0.65 * s), max(0.01, 0.35 + 0.65 * s))
+            off = 36 * (1 - _ease(t, QEasingCurve.OutCubic))
+            p.drawPixmap(QRectF(-mw / 2 - off, -mh / 2 + off, mw, mh), self.mark, QRectF(self.mark.rect()))
             p.restore()
 
-        # red accent rule grows from the center, below the wordmark
-        a = _ease(_seg(self.p, 0.55, 0.75), QEasingCurve.OutCubic)
-        rule_y = 206 + wh + 12
-        if a > 0:
+            # wordmark: clip-reveal left to right, slight rise
+            w = _ease(_seg(self.p, 0.36, 0.64), QEasingCurve.OutCubic)
+            ww = 210
+            wh = ww * self.word.height() / self.word.width()
+            if w > 0:
+                r = QRectF(cx - ww / 2, 206 + 8 * (1 - w), ww, wh)
+                p.save()
+                p.setOpacity(1.0)
+                clip = QPainterPath()
+                clip.addRect(QRectF(r.left(), r.top() - 4, r.width() * w, r.height() + 8))
+                p.setClipPath(clip)
+                p.drawPixmap(r, self.word, QRectF(self.word.rect()))
+                p.restore()
+
+            # red accent rule grows from the center, below the wordmark
+            a = _ease(_seg(self.p, 0.55, 0.75), QEasingCurve.OutCubic)
+            rule_y = 206 + wh + 12
+            if a > 0:
+                p.setOpacity(1.0)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor("#B3192A"))
+                p.drawRoundedRect(QRectF(cx - 32 * a, rule_y, 64 * a, 3), 1.5, 1.5)
+
+            # subtitle + status + progress line
+            st = _ease(_seg(self.p, 0.62, 0.85), QEasingCurve.OutCubic)
+            p.setOpacity(st)
+            f = QFont(self.font())
+            f.setPixelSize(13)
+            f.setBold(True)
+            p.setFont(f)
+            p.setPen(QColor("#0B2E57"))
+            p.drawText(QRectF(0, rule_y + 12, W, 18), Qt.AlignCenter, self.subtitle)
+            f.setBold(False)
+            f.setPixelSize(10)
+            p.setFont(f)
+            p.setPen(QColor("#6B7190"))
+            p.drawText(QRectF(0, rule_y + 34, W, 14), Qt.AlignCenter, f"{self.status}  ·  {self.version}")
+            bar = QRectF(W / 2 - 90, rule_y + 60, 180, 3)
             p.setOpacity(1.0)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor("#B3192A"))
-            p.drawRoundedRect(QRectF(cx - 32 * a, rule_y, 64 * a, 3), 1.5, 1.5)
-
-        # subtitle + status + progress line
-        st = _ease(_seg(self.p, 0.62, 0.85), QEasingCurve.OutCubic)
-        p.setOpacity(st)
-        f = QFont(self.font())
-        f.setPixelSize(13)
-        f.setBold(True)
-        p.setFont(f)
-        p.setPen(QColor("#0B2E57"))
-        p.drawText(QRectF(0, rule_y + 12, W, 18), Qt.AlignCenter, self.subtitle)
-        f.setBold(False)
-        f.setPixelSize(10)
-        p.setFont(f)
-        p.setPen(QColor("#6B7190"))
-        p.drawText(QRectF(0, rule_y + 34, W, 14), Qt.AlignCenter, f"{self.status}  ·  {self.version}")
-        bar = QRectF(W / 2 - 90, rule_y + 60, 180, 3)
-        p.setOpacity(1.0)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#E7ECFF"))
-        p.drawRoundedRect(bar, 1.5, 1.5)
-        p.setBrush(QColor("#0B2E57"))
-        prog = _ease(self.p, QEasingCurve.InOutQuad)
-        p.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * prog, 3), 1.5, 1.5)
-        p.end()
-
+            p.setBrush(QColor("#E7ECFF"))
+            p.drawRoundedRect(bar, 1.5, 1.5)
+            p.setBrush(QColor("#0B2E57"))
+            prog = _ease(self.p, QEasingCurve.InOutQuad)
+            p.drawRoundedRect(QRectF(bar.left(), bar.top(), bar.width() * prog, 3), 1.5, 1.5)
+        except Exception:
+            import logging
+            logging.getLogger("psb").exception("paint failed: %s", type(self).__name__)
+        finally:
+            p.end()
 
 class LogoFlyIn(QWidget):
     """Overlay inside the main window: the logo pops in at the center and flies to the brand slot."""
@@ -197,22 +201,27 @@ class LogoFlyIn(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-        pop = _ease(_seg(self.v, 0.0, 0.35), QEasingCurve.OutBack)
-        fly = _ease(_seg(self.v, 0.35, 1.0), QEasingCurve.InOutCubic)
-        start_size = 120.0
-        size = (start_size * pop) * (1 - fly) + self.target.height() * fly
-        c0 = QPointF(self.width() / 2, self.height() / 2)
-        c1 = self.target.center()
-        c = c0 * (1 - fly) + c1 * fly
-        # backdrop dims out as the logo leaves
-        p.setOpacity(0.35 * (1 - fly))
-        p.fillRect(self.rect(), QColor("#000000"))
-        p.setOpacity(1.0)
-        tile = QRectF(c.x() - size * 0.62, c.y() - size * 0.62, size * 1.24, size * 1.24)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#FFFFFF"))
-        p.drawRoundedRect(tile, 6 + 10 * (1 - fly), 6 + 10 * (1 - fly))
-        w = size * self.mark.width() / self.mark.height()
-        p.drawPixmap(QRectF(c.x() - w / 2, c.y() - size / 2, w, size), self.mark, QRectF(self.mark.rect()))
-        p.end()
+        try:
+            p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+            pop = _ease(_seg(self.v, 0.0, 0.35), QEasingCurve.OutBack)
+            fly = _ease(_seg(self.v, 0.35, 1.0), QEasingCurve.InOutCubic)
+            start_size = 120.0
+            size = (start_size * pop) * (1 - fly) + self.target.height() * fly
+            c0 = QPointF(self.width() / 2, self.height() / 2)
+            c1 = self.target.center()
+            c = c0 * (1 - fly) + c1 * fly
+            # backdrop dims out as the logo leaves
+            p.setOpacity(0.35 * (1 - fly))
+            p.fillRect(self.rect(), QColor("#000000"))
+            p.setOpacity(1.0)
+            tile = QRectF(c.x() - size * 0.62, c.y() - size * 0.62, size * 1.24, size * 1.24)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#FFFFFF"))
+            p.drawRoundedRect(tile, 6 + 10 * (1 - fly), 6 + 10 * (1 - fly))
+            w = size * self.mark.width() / self.mark.height()
+            p.drawPixmap(QRectF(c.x() - w / 2, c.y() - size / 2, w, size), self.mark, QRectF(self.mark.rect()))
+        except Exception:
+            import logging
+            logging.getLogger("psb").exception("paint failed: %s", type(self).__name__)
+        finally:
+            p.end()

@@ -584,3 +584,10 @@ FA.update({
     "Sign in with it now; you must set a new password. Then create your own admin in Users and delete this default account.":
         "الان با آن وارد شوید؛ باید رمز جدیدی تعیین کنید. سپس در بخش کاربران، ادمین خودتان را بسازید و این اکانت پیش\u200cفرض را حذف کنید.",
 })
+FA.update({
+    "Source: {k} ({p})": "منبع: {k} ({p})",
+    "Reset to default": "بازگشت به پیش\u200cفرض",
+    "Reset to the bundled server URL. Restart PSB to apply.": "آدرس سرور به پیش\u200cفرض برگشت. برای اعمال، PSB را دوباره اجرا کنید.",
+    "Saved server unreachable; using the bundled server URL.": "سرور ذخیره\u200cشده در دسترس نیست؛ از آدرس پیش\u200cفرض استفاده می\u200cشود.",
+    "Server saved. Restart PSB to reconnect.": "سرور ذخیره شد. برای اتصال دوباره، PSB را دوباره اجرا کنید.",
+})

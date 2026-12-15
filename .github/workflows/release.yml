@@ -23,6 +23,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Version matches tag
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}".TrimStart("v")
+          $ver = (Select-String -Path app/core/engine.py -Pattern 'VERSION = "([0-9.]+)"').Matches[0].Groups[1].Value
+          if ($tag -ne $ver) { Write-Error "tag v$tag does not match VERSION $ver in app/core/engine.py"; exit 1 }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -r requirements-dev.txt

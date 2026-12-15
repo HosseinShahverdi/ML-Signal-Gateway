@@ -53,11 +53,21 @@ def check_prereqs() -> list:
     return notes
 
 
+_LAST_DIALOG = {"msg": None, "at": 0.0}
+
+
 def install_excepthook(show_dialog):
+    import time as _time
     def hook(t, v, tb):
         LOG.exception("Unhandled exception", exc_info=(t, v, tb))
+        msg = "%s: %s" % (t.__name__, v)
+        now = _time.monotonic()
+        if _LAST_DIALOG["msg"] == msg and now - _LAST_DIALOG["at"] < 10.0:
+            return
+        _LAST_DIALOG["msg"] = msg
+        _LAST_DIALOG["at"] = now
         try:
-            show_dialog("%s: %s" % (t.__name__, v))
+            show_dialog(msg)
         except Exception:
             pass
     sys.excepthook = hook
