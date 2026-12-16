@@ -1,4 +1,23 @@
 # Changelog
+## v0.4.0
+- No fake success: _NOT_MIGRATED write stubs raise NotImplementedError(tr("Not available yet in online mode"));
+  guard() now shows an error toast. expire_invoices migrated (server-side UPDATE, returns count).
+- Migrated admin writes to api.php with engine.py business rules + transactions + audit: set_role, set_status,
+  kick, revoke_keys, delete_user, send_message, set_restriction, grant_plan, set_role_permission, create_role,
+  save_plan, save_payment_method, invoice_action, expire_invoices, save_exchange, add_exchange,
+  publish_announcement, save_strategy (with strategy_versions snapshot).
+- Removed raw-SQL e.one()/e.q() from all 15 screen call sites; named RemoteEngine reads backed by existing actions;
+  deleted RemoteEngine.one()/q().
+- P2 file-upload actions disabled in online mode with tooltip (W.online_disabled).
+- tests/test_remote_writes.py records every _call and asserts action+payload; P2 writes raise.
+- Review fixes: set_role sends the role name (custom roles no longer fall back to Member); RemoteEngine has real
+  subscribe/emit so screens reload after every save; admin messages show their text; expire_invoices never breaks
+  the Payments page; money.py docs delete button syntax; old users_set_role no longer blocks role changes when there
+  is a single admin.
+- Delete user is a soft delete: status 'deleted', username freed (renamed `name~del<id>`), sessions ended, exchange
+  keys removed, active subscription cancelled, auto-trade paused; invoices/subscriptions/payments/audit kept.
+  Deleted accounts are hidden from the Users list and counts (API filter status=deleted shows them).
+
 ## v0.3.9
 - Fix crash right after admin login: stats_bands now returns low/high and RemoteEngine.band_stats returns ("low-high", pct, n) like Engine.
 - Every paintEvent (widgets.py, splash.py) wrapped in try/except/finally p.end(): a drawing error is logged instead of killing the process.

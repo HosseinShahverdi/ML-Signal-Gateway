@@ -125,7 +125,7 @@ FIX = {
                           "status": "active"},
     "user_restrictions": [], "user_key_count": {"n": "0"}, "user_autotrade": {},
     "strategy_has_active_model": {"1": "1"}, "code_label": {"label": "batch"},
-    "webhook_log": [WEBHOOK, WEBHOOK2],
+    "webhook_log": [WEBHOOK, WEBHOOK2], "invoices_expire": {"ok": True, "n": "0"},
     "client_me": {"account": {"id": "2", "username": "alice", "display_name": "Alice", "role": "PC trader"},
                   "permissions": PERMS, "restrictions": [], "plan": None, "mode": "PAPER", "server_version": "",
                   "autotrade": {}, "strategies": [{"id": "1", "key": "default", "name": "Default feed",

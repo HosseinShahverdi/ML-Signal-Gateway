@@ -87,9 +87,9 @@ class UsersScreen(Screen):
                                                     W.label(ltr("@" + u["username"]), "Muted"), spacing=0)),
                                   "stretch", W.Badge(u["status"].upper()))))
         sub = e.subscription(u["id"])
-        code = e.one("SELECT label FROM access_codes WHERE id = ?", (u["joined_via_code_id"],)) if u["joined_via_code_id"] else None
-        n_keys = e.one("SELECT COUNT(*) n FROM exchange_connections WHERE account_id = ?", (u["id"],))["n"]
-        prof = e.one("SELECT * FROM autotrade_profiles WHERE account_id = ?", (u["id"],))
+        code = e.code_label(u["joined_via_code_id"]) if u["joined_via_code_id"] else None
+        n_keys = e.user_key_count(u["id"])
+        prof = e.user_autotrade(u["id"])
         role = QComboBox()
         for r in e.roles():
             role.addItem(tr(r["name"]), r["name"])
@@ -200,8 +200,7 @@ class UsersScreen(Screen):
     def _activity(self):
         u = self.e.user(self.sel)
         rows = self.e.audit_rows(200, f"@{u['username']}")
-        logins = self.e.q("SELECT created_at, success FROM login_attempts WHERE username = ? ORDER BY id DESC LIMIT 20",
-                          (u["username"],))
+        logins = self.e.login_attempts(u["username"])
         d = W.Dialog(self, tr("View activity") + f" @{u['username']}", 720)
         t = W.table(["Time", "By", "Action", "Detail"], [(local_time(r["created_at"], True), r["actor"], r["action"],
                                                           r["detail"] or "") for r in rows])
@@ -232,7 +231,7 @@ class UsersScreen(Screen):
     def _delete(self):
         u = self.e.user(self.sel)
         if W.confirm(self, tr("Delete account and keys"),
-                     tr("Delete @{u} and their stored exchange keys? This cannot be undone.", u=u["username"])):
+                     tr("Delete @{u}? They lose access and their exchange keys are removed. Payment and subscription history is kept.", u=u["username"])):
             if self.guard(self.e.delete_user, self.sel, ok=tr("Deleted.")):
                 self.sel = None
 

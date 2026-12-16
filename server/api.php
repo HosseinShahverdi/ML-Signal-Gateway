@@ -158,17 +158,30 @@ case 'strategies':
   if(($_GET['active_only']??'')==='1') $sql.=" WHERE s.status='active'";
   out(all($pdo,$sql." ORDER BY s.id"));
 case 'strategies_save':
-  admin($pdo,'strategies.edit');
+  $adm=admin($pdo,'strategies.edit');
   $id=(int)($in['id']??0);
   $fields=['key','name','market','style','source_type','entry_type','expiry_max_pct','expiry_max_atr','expiry_max_age_min','arb_min_net_edge_pct','arb_max_life_s','timeframe','risk_level','execution_venue','min_score','desc_en','desc_fa','visible','baseline_score'];
-  $set=[];$args=[];
-  foreach($fields as $k){ if(array_key_exists($k,$in)){ $set[]="`$k`=?"; $args[]=$in[$k]; } }
-  if($id && $set){ $args[]=now();$args[]=$id;q($pdo,"UPDATE strategies SET ".implode(',',$set).",updated_at=? WHERE id=?",$args); }
-  elseif(!$id && isset($in['key'],$in['name'],$in['market'])){
-    q($pdo,"INSERT INTO strategies (`key`,name,market,style,execution_venue,min_score,baseline_score,visible) VALUES (?,?,?,?,?,?,?,?)",
-      [$in['key'],$in['name'],$in['market'],$in['style']??null,$in['execution_venue']??'signals_only',(int)($in['min_score']??55),(int)($in['baseline_score']??50),(int)($in['visible']??1)]);
-    $id=(int)$pdo->lastInsertId();
-  }
+  $data=[]; foreach($fields as $k){ if(array_key_exists($k,$in)) $data[$k]=$in[$k]; }
+  if(empty($data['key'])||empty($data['name'])) fail('Name is required',400);
+  $pdo->beginTransaction();
+  try{
+    if($id){
+      $set=[];$args=[]; foreach($data as $k=>$v){ $set[]="`$k`=?"; $args[]=$v; }
+      $args[]=now();$args[]=$id;
+      q($pdo,"UPDATE strategies SET ".implode(',',$set).",updated_at=? WHERE id=?",$args);
+      audit($pdo,'@'.$adm['username'],'edit strategy',$data['key']);
+    }else{
+      if(one($pdo,"SELECT id FROM strategies WHERE `key`=?",[$data['key']])) fail("A strategy with key '{$data['key']}' already exists",409);
+      $cols=array_keys($data);
+      q($pdo,"INSERT INTO strategies (`".implode('`,`',$cols)."`) VALUES (".implode(',',array_fill(0,count($cols),'?')).")",array_values($data));
+      $id=(int)$pdo->lastInsertId();
+      audit($pdo,'@'.$adm['username'],'create strategy',$data['key']);
+    }
+    $row=one($pdo,"SELECT * FROM strategies WHERE id=?",[$id]);
+    $v=(int)(one($pdo,"SELECT COALESCE(MAX(version),0) v FROM strategy_versions WHERE strategy_id=?",[$id])['v'])+1;
+    q($pdo,"INSERT INTO strategy_versions (strategy_id,version,definition) VALUES (?,?,?)",[$id,$v,json_encode($row,JSON_UNESCAPED_UNICODE)]);
+    $pdo->commit();
+  }catch(Exception $e){ $pdo->rollBack(); fail('save strategy failed',500); }
   out(['ok'=>true,'id'=>$id]);
 case 'strategies_set_status':
   admin($pdo,'strategies.edit'); $id=(int)($in['id']??0); $st=(string)($in['status']??'draft');
@@ -178,6 +191,7 @@ case 'users':
   admin($pdo,'users.manage');
   $sql="SELECT * FROM v_user_overview WHERE 1=1"; $args=[];
   $status=$_GET['status']??''; $search=$_GET['search']??'';
+  if($status!=='deleted') $sql.=" AND status<>'deleted'";   // deleted accounts only under the 'deleted' filter
   if($status==='pc') $sql.=" AND (has_pc=1 OR role='PC trader')";
   elseif($status!==''){ $sql.=" AND status=?"; $args[]=$status; }
   if($search!==''){ $sql.=" AND (username LIKE ? OR display_name LIKE ?)"; $args[]="%$search%"; $args[]="%$search%"; }
@@ -243,7 +257,7 @@ case 'user_get':
   admin($pdo,'users.manage'); out(one($pdo,"SELECT a.*,r.name role FROM accounts a JOIN roles r ON r.id=a.role_id WHERE a.id=?",[(int)($_GET['id']??0)])?:new stdClass);
 case 'user_counts':
   admin($pdo,'users.manage');
-  $rows=all($pdo,"SELECT status,has_pc,role FROM v_user_overview");
+  $rows=all($pdo,"SELECT status,has_pc,role FROM v_user_overview WHERE status<>'deleted'");
   $c=['all'=>count($rows),'pc'=>0,'active'=>0,'pending'=>0,'suspended'=>0,'banned'=>0];
   foreach($rows as $r){ if($r['has_pc']||$r['role']==='PC trader') $c['pc']++; if(isset($c[$r['status']])) $c[$r['status']]++; }
   out($c);
@@ -262,19 +276,63 @@ case 'users_rename':
 case 'users_reset_password':
   admin($pdo,'users.manage'); q($pdo,"UPDATE accounts SET password_hash=?,must_change_password=1 WHERE id=?",[password_hash((string)($in['password']??''),PASSWORD_ARGON2ID),(int)($in['id']??0)]); out(['ok'=>true]);
 case 'users_set_role':
-  admin($pdo,'users.manage'); $id=(int)($in['id']??0); $rid=(int)($in['role_id']??2);
-  if($rid!==1 && one($pdo,"SELECT COUNT(*) c FROM accounts WHERE role_id=1 AND status='active' AND id<>?",[$id])['c']==0) fail('keep at least one active admin',409);
-  q($pdo,"UPDATE accounts SET role_id=? WHERE id=?",[$rid,$id]); out(['ok'=>true]);
+  $adm=admin($pdo,'users.manage'); $id=(int)($in['id']??0);
+  if(isset($in['role'])){ $rr=one($pdo,"SELECT id FROM roles WHERE name=?",[(string)$in['role']]); if(!$rr) fail('role not found',404); $rid=(int)$rr['id']; }
+  else $rid=(int)($in['role_id']??2);
+  $tgt=one($pdo,"SELECT role_id,status FROM accounts WHERE id=?",[$id]);
+  if(!$tgt) fail('account not found',404);
+  if($rid!==1 && (int)$tgt['role_id']===1 && $tgt['status']==='active'
+     && (int)one($pdo,"SELECT COUNT(*) c FROM accounts WHERE role_id=1 AND status='active' AND id<>?",[$id])['c']===0)
+    fail('Keep at least one active admin: create another admin first',409);
+  q($pdo,"UPDATE accounts SET role_id=? WHERE id=?",[$rid,$id]);
+  audit($pdo,'@'.$adm['username'],'change role','@'.(one($pdo,"SELECT username FROM accounts WHERE id=?",[$id])['username']??''),(string)$rid);
+  out(['ok'=>true]);
 case 'users_set_status':
-  admin($pdo,'users.manage'); $id=(int)($in['id']??0); $st=(string)($in['status']??'');
-  if($st!=='active' && one($pdo,"SELECT COUNT(*) c FROM accounts WHERE role_id=1 AND status='active' AND id<>?",[$id])['c']==0) fail('keep at least one active admin',409);
-  q($pdo,"UPDATE accounts SET status=? WHERE id=?",[$st,$id]);
-  if($st!=='active'){ q($pdo,"UPDATE sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL",[now(),$id]); q($pdo,"UPDATE autotrade_profiles SET paused=1 WHERE account_id=?",[$id]); q($pdo,"UPDATE mt5_clients SET paused=1 WHERE account_id=?",[$id]); }
+  $adm=admin($pdo,'users.manage'); $id=(int)($in['id']??0); $st=(string)($in['status']??''); $reason=(string)($in['reason']??'');
+  if($id===(int)$adm['id'] && $st!=='active') fail('You cannot block your own account',409);
+  $tgt=one($pdo,"SELECT role_id,status FROM accounts WHERE id=?",[$id]);
+  if(!$tgt) fail('account not found',404);
+  if($st!=='active' && (int)$tgt['role_id']===1 && $tgt['status']==='active'
+     && (int)one($pdo,"SELECT COUNT(*) c FROM accounts WHERE role_id=1 AND status='active' AND id<>?",[$id])['c']===0)
+    fail('Keep at least one active admin: create another admin first',409);
+  $pdo->beginTransaction();
+  try{
+    q($pdo,"UPDATE accounts SET status=?,status_reason=? WHERE id=?",[$st,$reason!==''?$reason:null,$id]);
+    if($st==='banned') q($pdo,"UPDATE exchange_connections SET status='revoked' WHERE account_id=?",[$id]);
+    if($st==='banned'||$st==='suspended'){
+      q($pdo,"UPDATE sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL",[now(),$id]);
+      q($pdo,"UPDATE autotrade_profiles SET paused=1 WHERE account_id=?",[$id]);
+      q($pdo,"UPDATE mt5_clients SET paused=1 WHERE account_id=?",[$id]);
+    }
+    audit($pdo,'@'.$adm['username'],'status '.$st,'@'.(one($pdo,"SELECT username FROM accounts WHERE id=?",[$id])['username']??''),$reason);
+    $pdo->commit();
+  }catch(Exception $e){ $pdo->rollBack(); fail('status change failed',500); }
   out(['ok'=>true]);
 case 'users_delete':
-  admin($pdo,'users.manage'); $id=(int)($in['id']??0);
-  if(one($pdo,"SELECT COUNT(*) c FROM accounts WHERE role_id=1 AND status='active' AND id<>?",[$id])['c']==0) fail('keep at least one active admin',409);
-  q($pdo,"UPDATE accounts SET status='deleted' WHERE id=?",[$id]); q($pdo,"UPDATE sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL",[now(),$id]); out(['ok'=>true]);
+  $adm=admin($pdo,'users.manage'); $id=(int)($in['id']??0);
+  if($id===(int)$adm['id']) fail('You cannot delete your own account',409);
+  $tgt=one($pdo,"SELECT role_id,status,username FROM accounts WHERE id=?",[$id]);
+  if(!$tgt) fail('account not found',404);
+  if((int)$tgt['role_id']===1 && $tgt['status']==='active'
+     && (int)one($pdo,"SELECT COUNT(*) c FROM accounts WHERE role_id=1 AND status='active' AND id<>?",[$id])['c']===0)
+    fail('Keep at least one active admin: create another admin first',409);
+  if($tgt['status']==='deleted') fail('account already deleted',409);
+  // Soft delete: keep the row so invoices, subscriptions, payments and audit history stay intact.
+  // Free the username for reuse, end access, and remove stored exchange secrets.
+  $pdo->beginTransaction();
+  try{
+    $freed=substr($tgt['username'],0,40).'~del'.$id;
+    q($pdo,"UPDATE accounts SET status='deleted',status_reason=?,username=?,must_change_password=1 WHERE id=?",
+      ['deleted by @'.$adm['username'],$freed,$id]);
+    q($pdo,"UPDATE sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL",[now(),$id]);
+    q($pdo,"DELETE FROM exchange_connections WHERE account_id=?",[$id]);
+    q($pdo,"UPDATE subscriptions SET status='cancelled' WHERE account_id=? AND status='active'",[$id]);
+    q($pdo,"UPDATE autotrade_profiles SET enabled=0,paused=1 WHERE account_id=?",[$id]);
+    q($pdo,"UPDATE mt5_clients SET paused=1 WHERE account_id=?",[$id]);
+    audit($pdo,'@'.$adm['username'],'delete account (history kept, keys removed)','@'.$tgt['username'],'renamed to '.$freed);
+    $pdo->commit();
+  }catch(Exception $e){ $pdo->rollBack(); fail('delete failed',500); }
+  out(['ok'=>true]);
 case 'codes_list':
   admin($pdo,'codes.manage'); out(all($pdo,"SELECT c.*,r.name role FROM access_codes c JOIN roles r ON r.id=c.role_id ORDER BY c.id DESC"));
 case 'codes_generate':
@@ -444,6 +502,128 @@ case 'stats_bands':
   admin($pdo,'models.manage');
   out(all($pdo,"SELECT b.`key` AS band, b.low, b.high, ROUND(100*SUM(s.status='tp_hit')/NULLIF(COUNT(s.id),0),1) AS win_rate, COUNT(s.id) AS n FROM score_bands b LEFT JOIN signals s ON s.band=b.`key` AND s.status IN ('tp_hit','sl_hit') GROUP BY b.`key`,b.low,b.high ORDER BY b.low DESC"));
 
+case 'users_kick':
+  $adm=admin($pdo,'users.manage'); $id=(int)($in['id']??0); $log=!empty($in['log']);
+  q($pdo,"UPDATE sessions SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL",[now(),$id]);
+  if($log) audit($pdo,'@'.$adm['username'],'kick (sessions ended)','@'.(one($pdo,"SELECT username FROM accounts WHERE id=?",[$id])['username']??''));
+  out(['ok'=>true]);
+case 'users_revoke_keys':
+  $adm=admin($pdo,'users.manage'); $id=(int)($in['id']??0);
+  $st=q($pdo,"DELETE FROM exchange_connections WHERE account_id=?",[$id]);
+  $n=$st->rowCount();
+  audit($pdo,'@'.$adm['username'],'revoke exchange keys','@'.(one($pdo,"SELECT username FROM accounts WHERE id=?",[$id])['username']??''),$n.' removed');
+  out(['ok'=>true,'n'=>$n]);
+case 'users_send_message':
+  $adm=admin($pdo,'users.manage'); $id=(int)($in['id']??0); $text=(string)($in['text']??'');
+  q($pdo,"INSERT INTO messages (from_account,to_account,body_enc) VALUES (?,?,?)",[(int)$adm['id'],$id,$text]);
+  audit($pdo,'@'.$adm['username'],'message','@'.(one($pdo,"SELECT username FROM accounts WHERE id=?",[$id])['username']??''));
+  out(['ok'=>true]);
+case 'users_set_restriction':
+  $adm=admin($pdo,'users.manage'); $id=(int)($in['id']??0); $kind=(string)($in['kind']??''); $value=$in['value']??null;
+  if(($value===null||$value===''||$value==='0') && $kind!=='signal_delay_s'){
+    q($pdo,"DELETE FROM account_restrictions WHERE account_id=? AND kind=?",[$id,$kind]);
+  }else{
+    q($pdo,"INSERT INTO account_restrictions (account_id,kind,value) VALUES (?,?,?) ON DUPLICATE KEY UPDATE value=VALUES(value)",[$id,$kind,(string)$value]);
+  }
+  audit($pdo,'@'.$adm['username'],'restriction','@'.(one($pdo,"SELECT username FROM accounts WHERE id=?",[$id])['username']??''),$kind.'='.var_export($value,true));
+  out(['ok'=>true]);
+case 'users_grant_plan':
+  $adm=admin($pdo,'users.manage'); $id=(int)($in['id']??0); $pid=(int)($in['plan_id']??0);
+  $days=isset($in['days'])&&$in['days']!==null?(int)$in['days']:null; $source=(string)($in['source']??'admin_grant');
+  $p=one($pdo,"SELECT period_days FROM plans WHERE id=?",[$pid]); if(!$p) fail('plan not found',404);
+  $d=$days?: (int)$p['period_days'];
+  $pdo->beginTransaction();
+  try{
+    q($pdo,"UPDATE subscriptions SET status='cancelled' WHERE account_id=? AND status='active'",[$id]);
+    q($pdo,"INSERT INTO subscriptions (account_id,plan_id,status,starts_at,ends_at,source) VALUES (?,?,'active',?,?,?)",
+      [$id,$pid,now(),gmdate('Y-m-d H:i:s',time()+86400*$d),$source]);
+    audit($pdo,'@'.$adm['username'],'grant plan','@'.(one($pdo,"SELECT username FROM accounts WHERE id=?",[$id])['username']??''),"plan $pid $d days");
+    $pdo->commit();
+  }catch(Exception $e){ $pdo->rollBack(); fail('grant plan failed',500); }
+  out(['ok'=>true]);
+case 'roles_set_permission':
+  $adm=admin($pdo,'users.manage'); $rid=(int)($in['role_id']??0); $key=(string)($in['key']??''); $allowed=!empty($in['allowed']);
+  $r=one($pdo,"SELECT name FROM roles WHERE id=?",[$rid]); if(!$r) fail('role not found',404);
+  if($r['name']==='Admin') fail('Admin always has every permission',409);
+  if($allowed) q($pdo,"INSERT INTO role_permissions (role_id,permission_key,allowed) VALUES (?,?,1) ON DUPLICATE KEY UPDATE allowed=1",[$rid,$key]);
+  else q($pdo,"DELETE FROM role_permissions WHERE role_id=? AND permission_key=?",[$rid,$key]);
+  audit($pdo,'@'.$adm['username'],'role permission',$r['name'],$key.'='.intval($allowed));
+  out(['ok'=>true]);
+case 'roles_create':
+  $adm=admin($pdo,'users.manage'); $name=trim((string)($in['name']??''));
+  if($name==='') fail('name required',400);
+  q($pdo,"INSERT INTO roles (name) VALUES (?)",[$name]);
+  $id=(int)$pdo->lastInsertId();
+  audit($pdo,'@'.$adm['username'],'create role',$name);
+  out(['ok'=>true,'id'=>$id]);
+case 'plans_save':
+  $adm=admin($pdo,'billing.manage'); $pid=(int)($in['id']??0);
+  $allowed=['name_en','name_fa','price','currency','period_days','seats','available','available_from','available_until','f_mobile_signals','f_crypto_autotrade','f_pc_mt5_autotrade','f_arbitrage','max_exchanges','max_devices','desc_en','desc_fa'];
+  $data=[]; foreach($allowed as $k){ if(array_key_exists($k,$in)) $data[$k]=$in[$k]; }
+  $pdo->beginTransaction();
+  try{
+    if($data){ $set=[];$args=[]; foreach($data as $k=>$v){ $set[]="`$k`=?"; $args[]=$v; } $args[]=now();$args[]=$pid;
+      q($pdo,"UPDATE plans SET ".implode(',',$set).",updated_at=? WHERE id=?",$args); }
+    if(array_key_exists('strategy_ids',$in)){
+      q($pdo,"DELETE FROM plan_strategies WHERE plan_id=?",[$pid]);
+      foreach((array)$in['strategy_ids'] as $sid) q($pdo,"INSERT INTO plan_strategies (plan_id,strategy_id) VALUES (?,?)",[$pid,(int)$sid]);
+    }
+    audit($pdo,'@'.$adm['username'],'edit plan',(string)$pid,($data['name_en']??'').' '.($data['price']??'').' '.($data['currency']??''));
+    $pdo->commit();
+  }catch(Exception $e){ $pdo->rollBack(); fail('save plan failed',500); }
+  out(['ok'=>true]);
+case 'payment_methods_save':
+  $adm=admin($pdo,'billing.manage'); $mid=(int)($in['id']??0);
+  q($pdo,"UPDATE payment_methods SET enabled=?,address=?,min_confirmations=? WHERE id=?",
+    [!empty($in['enabled'])?1:0, trim((string)($in['address']??''))!==''?trim((string)$in['address']):null, (int)($in['min_conf']??20), $mid]);
+  audit($pdo,'@'.$adm['username'],'payment method',(string)$mid,'enabled='.intval(!empty($in['enabled'])));
+  out(['ok'=>true]);
+case 'invoices_action':
+  $adm=admin($pdo,'billing.manage'); $ref=(string)($in['ref']??''); $action=(string)($in['action']??''); $tx=$in['tx']??null;
+  $map=['paid'=>'paid','cancel'=>'cancelled','review'=>'review'];
+  if(!isset($map[$action])) fail('unknown action',400);
+  $st=$map[$action];
+  $inv=one($pdo,"SELECT id FROM invoices WHERE ref=?",[$ref]); if(!$inv) fail('invoice not found',404);
+  $pdo->beginTransaction();
+  try{
+    if($tx) q($pdo,"UPDATE invoices SET tx_hash=? WHERE ref=?",[$tx,$ref]);
+    q($pdo,"UPDATE invoices SET status=? WHERE ref=?",[$st,$ref]);
+    q($pdo,"INSERT INTO payment_events (invoice_id,kind,detail) VALUES (?,?,?)",[(int)$inv['id'],'manual_'.$st,$tx]);
+    audit($pdo,'@'.$adm['username'],'invoice '.$st,$ref);
+    $pdo->commit();
+  }catch(Exception $e){ $pdo->rollBack(); fail('invoice action failed',500); }
+  out(['ok'=>true]);
+case 'invoices_expire':
+  admin($pdo,'billing.manage');
+  $st=q($pdo,"UPDATE invoices SET status='expired' WHERE status='awaiting' AND expires_at<?",[now()]);
+  out(['ok'=>true,'n'=>$st->rowCount()]);
+case 'exchanges_save':
+  $adm=admin($pdo,'billing.manage'); $eid=(int)($in['id']??0);
+  $allowed=['enabled','adapter_status','docs_link','guide_en','guide_fa','passphrase_required','docs'];
+  $kw=[]; foreach($allowed as $k){ if(array_key_exists($k,$in)) $kw[$k]=$in[$k]; }
+  if(!empty($kw['enabled'])){
+    $cur=one($pdo,"SELECT adapter_status FROM exchanges WHERE id=?",[$eid]);
+    if(!$cur||$cur['adapter_status']!=='ready') fail('Only exchanges whose adapter status is Ready can be enabled',409);
+  }
+  if($kw){ $set=[];$args=[]; foreach($kw as $k=>$v){ $set[]="`$k`=?"; $args[]=$v; } $args[]=$eid;
+    q($pdo,"UPDATE exchanges SET ".implode(',',$set)." WHERE id=?",$args); }
+  audit($pdo,'@'.$adm['username'],'edit exchange',(string)$eid,implode(',',array_keys($kw)));
+  out(['ok'=>true]);
+case 'exchanges_add':
+  $adm=admin($pdo,'billing.manage'); $name=trim((string)($in['name']??'')); $markets=(string)($in['markets']??'');
+  q($pdo,"INSERT INTO exchanges (name,markets) VALUES (?,?)",[$name,$markets]);
+  $id=(int)$pdo->lastInsertId();
+  audit($pdo,'@'.$adm['username'],'add exchange',$name);
+  out(['ok'=>true,'id'=>$id]);
+case 'announcements_publish':
+  $adm=admin($pdo,'system.content');
+  q($pdo,"INSERT INTO announcements (kind,title_en,title_fa,body_en,body_fa,audience,send_push,pinned,expires_at) VALUES (?,?,?,?,?,?,?,?,?)",
+    [(string)($in['kind']??'news'),(string)($in['title_en']??''),(string)($in['title_fa']??'')!==''?(string)$in['title_fa']:null,
+     (string)($in['body_en']??''),(string)($in['body_fa']??'')!==''?(string)$in['body_fa']:null,
+     (string)($in['audience']??'all'),!empty($in['push'])?1:0,!empty($in['pinned'])?1:0,(string)($in['expires']??'')!==''?(string)$in['expires']:null]);
+  $id=(int)$pdo->lastInsertId();
+  audit($pdo,'@'.$adm['username'],'publish news',(string)($in['title_en']??''));
+  out(['ok'=>true,'id'=>$id]);
 default:
   fail('unknown action',404);
 }

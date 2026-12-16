@@ -31,7 +31,7 @@ class StrategiesScreen(Screen):
         self.root.addLayout(W.hbox(
             W.label(tr("Strategy catalog"), "Title"), W.muted(tr("Active and visible strategies appear in the mobile app "
                                                                  "and PC clients automatically.")), "stretch",
-            W.button(tr("Import definition"), "upload", on_click=self._import),
+            W.online_disabled(W.button(tr("Import definition"), "upload", on_click=self._import), self.e),
             W.button(tr("New strategy"), "plus", "Primary", lambda: self.win.go("strategy_wizard", edit_id=None))))
         card = W.Card()
         self.tbl = W.table(["Strategy", "Style", "Market", "Model", "Expiry", "Min score", "Test alert", "Visible", "Status", ""], [],
@@ -313,7 +313,7 @@ class WizardScreen(Screen):
             return
         self._render_alert()
         s = self.e.strategy(self.edit_id) if self.edit_id else None
-        has_model = bool(s and self.e.one("SELECT 1 FROM models WHERE strategy_id = ? AND status = 'active'", (s["id"],)))
+        has_model = bool(s and self.e.strategy_has_active_model(s["id"]))
         items = [("Signal style set (required)", bool(self.style.currentData()), True),
                  ("Saved", bool(s), True),
                  ("Test alert received", bool(s and s["test_alert_at"]), True),

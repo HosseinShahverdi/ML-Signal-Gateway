@@ -169,11 +169,10 @@ class PaymentsScreen(Screen):
         e = self.e
         e.expire_invoices()
         W.clear(self.kp)
-        active = e.one("SELECT COUNT(DISTINCT account_id) n FROM v_active_subscription")["n"]
-        members = e.one("SELECT COUNT(*) n FROM accounts a JOIN roles r ON r.id = a.role_id WHERE r.name <> 'Admin' "
-                        "AND a.status = 'active'")["n"]
-        pending = e.one("SELECT COUNT(*) n FROM invoices WHERE status IN ('awaiting','confirming','review','underpaid')")["n"]
-        expiring = len(e.q(dbm.named_queries()["Q16"][1], {"days": 7}))
+        active = e.active_sub_count()
+        members = e.member_count()
+        pending = e.pending_invoice_count()
+        expiring = len(e.expiring_subs(7))
         for k, v, sub in (("Revenue (30 d)", f"{e.revenue_30d():,.2f} USDT", tr("paid invoices")),
                           ("Active subscriptions", str(active), tr("of {n} members", n=members)),
                           ("Pending invoices", str(pending), tr("awaiting payment or review")),
@@ -330,14 +329,14 @@ class ExchangesScreen(Screen):
         e = self.e
         d.addWidget(W.wrap(W.hbox(W.label(x["name"], "Title"), W.Badge("ACTIVE" if x["enabled"] else "HIDDEN"), "stretch")))
         d.addWidget(W.label(tr("API documentation"), "Title"))
-        drop = W.button(tr("Upload PDF / JSON / MD"), "upload", on_click=lambda: self._upload(x["id"]))
+        drop = W.online_disabled(W.button(tr("Upload PDF / JSON / MD"), "upload", on_click=lambda: self._upload(x["id"])), e)
         drop.setStyleSheet(f"border:1px dashed {W.pal().border}; min-height:36px; max-height:36px;")
         d.addWidget(drop)
         for i, doc in enumerate(json.loads(x["docs"] or "[]")):
             d.addWidget(W.wrap(W.hbox(W.icon_label("file-text"), W.label(f"{doc['file']}  {doc['size'] // 1024} KB", "Small"),
                                       "stretch", W.button("", "eye", "Ghost", lambda _=False, p=doc["path"]: _open(p), tr("Open")),
-                                      W.button("", "trash-2", "Ghost", lambda _=False, i=i: e.remove_exchange_doc(x["id"], i),
-                                               tr("Delete")), spacing=4)))
+                                      W.online_disabled(W.button("", "trash-2", "Ghost", lambda _=False, i=i: e.remove_exchange_doc(x["id"], i),
+                                                                 tr("Delete")), e), spacing=4)))
         link = QLineEdit(x["docs_link"] or "")
         link.setPlaceholderText(f"https://developers.{x['name'].lower()}.com/...")
         link.setLayoutDirection(Qt.LeftToRight)

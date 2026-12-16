@@ -591,3 +591,10 @@ FA.update({
     "Saved server unreachable; using the bundled server URL.": "سرور ذخیره\u200cشده در دسترس نیست؛ از آدرس پیش\u200cفرض استفاده می\u200cشود.",
     "Server saved. Restart PSB to reconnect.": "سرور ذخیره شد. برای اتصال دوباره، PSB را دوباره اجرا کنید.",
 })
+FA.update({
+    "Not available yet in online mode": "در حالت آنلاین هنوز در دسترس نیست",
+})
+FA.update({
+    "Delete @{u}? They lose access and their exchange keys are removed. Payment and subscription history is kept.":
+        "حساب @{u} حذف شود؟ دسترسی کاربر قطع و کلیدهای صرافی او پاک می\u200cشود. سوابق پرداخت و اشتراک حفظ می\u200cشود.",
+})

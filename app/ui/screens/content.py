@@ -189,7 +189,7 @@ class LegalScreen(Screen):
         self.body_fa.setPlainText(d["body_fa"])
         self.reaccept.setChecked(bool(d["require_reaccept"]))
         self.signup.setChecked(bool(d["show_at_signup"]))
-        total = self.e.one("SELECT COUNT(*) n FROM accounts a JOIN roles r ON r.id = a.role_id WHERE r.name <> 'Admin'")["n"]
+        total = self.e.member_count()
         self.acc_lbl.setText("\n".join(f"{x['title_en']} v{x['version']}: {x['accepted']} / {total}"
                                        for x in docs if x["status"] == "published"))
 
@@ -304,8 +304,8 @@ class SettingsScreen(Screen):
         self.sec_body = W.vbox(spacing=4)
         sec.add(self.sec_body, W.muted(tr("Exchange secrets are write-only: stored encrypted, never shown or logged. "
                                           "Passwords use Argon2. Admin never sees a member password.")),
-                W.hbox(W.button(tr("Rotate keys now"), "refresh-cw", on_click=self._rotate),
-                       W.button(tr("Backup now"), "download", on_click=self._backup),
+                W.hbox(W.online_disabled(W.button(tr("Rotate keys now"), "refresh-cw", on_click=self._rotate), self.e),
+                       W.online_disabled(W.button(tr("Backup now"), "download", on_click=self._backup), self.e),
                        W.button(tr("Open data folder"), "database", on_click=self._open_dir), "stretch"),
                 W.button(tr("Change my password"), "key-round", on_click=self._change_pw))
         g.add(0, ap, sec, "stretch")

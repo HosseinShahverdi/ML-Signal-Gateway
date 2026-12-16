@@ -1,4 +1,4 @@
-# PSB - ML Signal Gateway (v0.3.9)
+# PSB - ML Signal Gateway (v0.4.0)
 
 Always-online Windows client + central PHP/MySQL server (cPanel).
 0.x = early development. The old v1.0.0 / v1.1.0 tags were prototypes and must not exist as releases
@@ -109,6 +109,22 @@ Run on the client PC with the new installer. Note pass/fail for each step; on an
 11. با کاربر عادی / تریدر PC وارد شوید: صفحه‌های سیگنال، استراتژی‌ها و حساب کاربری بدون خطا باز شوند.
 12. زبان را فارسی کنید و چند صفحه را باز کنید: چیدمان راست‌به‌چپ باشد و برنامه بسته نشود.
 13. تنظیمات > به‌روزرسانی > بررسی: نباید نسخه 1.x پیشنهاد شود.
+
+### v0.4.0 additions (admin editing now saves to the server)
+Upload the new `api.php` first (no database migration). For each step, reopen the page afterwards to confirm it stuck.
+
+| # | Step | Expected |
+|---|---|---|
+| 14 | Users: pick a member, change Role to PC trader | Toast "Saved."; list updates without leaving the page; stays after restart. |
+| 15 | Users: Approve a pending account, then Suspend it | Status changes; the suspended user is signed out on their next request. |
+| 16 | Users: try to suspend / demote / delete the only active admin | Error toast "Keep at least one active admin..."; nothing changes. |
+| 17 | Users: toggle "Block auto-trade" on and off | Survives reopening the user. |
+| 18 | Roles: switch a Member permission off, sign in as that member | The panel/action is gone; switch it back on. Admin column cannot be changed. |
+| 19 | Plans: edit price, Save | New price shows after reopening; Payments KPIs still load. |
+| 20 | Payments: mark an awaiting invoice Paid / Cancel | Status changes; audit log has the entry. |
+| 21 | Upload / Backup / Rotate keys / Import / Export buttons | Disabled, tooltip "Not available yet in online mode". |
+
+**راهنمای فارسی (۰.۴.۰):** بعد از آپلود `api.php` جدید، در بخش کاربران نقش، وضعیت و محدودیت‌ها را تغییر دهید و صفحه را دوباره باز کنید تا مطمئن شوید ذخیره شده است. غیرفعال کردن یا حذف تنها ادمین فعال باید خطا بدهد. در بخش نقش‌ها یک دسترسی را خاموش کنید و با همان کاربر وارد شوید تا ببینید اعمال شده است. دکمه‌های آپلود، پشتیبان‌گیری و خروجی گرفتن فعلاً غیرفعال هستند.
 
 ## Troubleshooting
 | Symptom | Check |

@@ -63,12 +63,9 @@ class RemoteEngine:
     DEFAULTS = {"update.repo": "HosseinShahverdi/ML-Signal-Gateway", "update.url": "",
                 "update.auto_check": "1", "server.port": "8765", "server.public_url": "",
                 "ui.lang": "en", "mode": "paper"}
-    _NOT_MIGRATED = {"backup", "rotate_keys", "revoke_keys", "publish_announcement", "add_exchange",
-                     "add_exchange_doc", "remove_exchange_doc", "save_exchange", "save_payment_method",
-                     "save_plan", "expire_invoices", "invoice_action", "create_role", "delete_user",
-                     "set_role", "set_status", "set_role_permission", "set_restriction", "grant_plan",
-                     "kick", "send_message", "add_dataset", "register_model", "export_model_bundle",
-                     "export_model_onnx", "export_strategy", "import_strategy", "save_strategy"}
+    _NOT_MIGRATED = {"backup", "rotate_keys", "add_exchange_doc", "remove_exchange_doc",
+                     "add_dataset", "register_model", "export_model_bundle", "export_model_onnx",
+                     "export_strategy", "import_strategy"}
 
     def __init__(self, api_url: str):
         self.dir = data_dir()
@@ -105,8 +102,14 @@ class RemoteEngine:
         self._prefs["secret:" + k] = v; self._save_prefs()
     def set_setting(self, k, v, log=False):
         self._prefs[k] = v; self._save_prefs()
-    def subscribe(self, *a): pass
-    def unsubscribe_all(self): pass
+    def subscribe(self, fn):
+        self.__dict__.setdefault("_listeners", []).append(fn)
+    def unsubscribe_all(self):
+        self.__dict__["_listeners"] = []
+    def emit(self, topic):
+        for fn in list(self.__dict__.get("_listeners", [])):
+            try: fn(topic)
+            except Exception: LOG.exception("listener failed for %s", topic)
     def live(self, msg): self.live_log.insert(0, str(msg))
     def open_symbols(self):
         return sorted({s.get("symbol") for s in offline_cache.load() if s.get("symbol")})
@@ -177,7 +180,7 @@ class RemoteEngine:
         if target: url += "&target=" + quote(str(target))
         return self._rows(url)
     def messages_for(self, aid):
-        return [(r["created_at"], "") for r in self._rows("messages_list&id=%s" % aid)]
+        return [(r["created_at"], r.get("body_enc") or "") for r in self._rows("messages_list&id=%s" % aid)]
     def user(self, account_id): return self._row("user_get&id=%s" % account_id)
     def subscription(self, aid): return self._row("user_subscription&id=%s" % aid)
     def restrictions(self, aid):
@@ -281,33 +284,89 @@ class RemoteEngine:
             w.writerows([tuple(r.values()) for r in rows])
         return True
 
-    def one(self, sql, args=()):
-        a = list(args)
-        if "COUNT(*) n FROM accounts" in sql and "Admin" in sql: return Row(n=self.member_count())
-        if "COUNT(DISTINCT account_id)" in sql: return Row(n=int(self._act("active_sub_count")["n"]))
-        if "COUNT(*) n FROM invoices" in sql: return Row(n=int(self._act("pending_invoice_count")["n"]))
-        if "FROM datasets WHERE id" in sql: return self._row("dataset_get&id=%s" % a[0])
-        if "FROM models WHERE strategy_id" in sql: return self._row("strategy_has_active_model&id=%s" % a[0])
-        if "SELECT label FROM access_codes" in sql: return self._row("code_label&id=%s" % a[0])
-        if "COUNT(*) n FROM exchange_connections" in sql: return Row(n=int(self._act("user_key_count&id=%s" % a[0])["n"]))
-        if "FROM autotrade_profiles" in sql: return self._row("user_autotrade&id=%s" % a[0])
-        LOG.warning("not migrated one(): %s", sql[:60]); return Row()
-    def q(self, sql, args=()):
-        a = list(args) if isinstance(args, (list, tuple)) else []
-        if "FROM orders WHERE signal_id" in sql: return self._rows("signal_orders&id=%s" % a[0])
-        if "FROM signal_deliveries" in sql: return self._rows("deliveries_export")
-        if "FROM login_attempts" in sql: return self._rows("login_attempts&username=" + quote(str(a[0])))
-        if "ends_at" in sql and isinstance(args, dict): return self._rows("expiring_subs&days=%s" % args.get("days", 7))
-        LOG.warning("not migrated q(): %s", sql[:60]); return []
+    _WRITE_TOPIC = {"users_": "users", "roles_": "users", "plans_": "plans", "payment_methods_": "payments",
+                    "invoices_": "payments", "exchanges_": "exchanges", "announcements_": "news",
+                    "strategies_": "strategies"}
+
+    def _post(self, action, payload=None):
+        r = self.api._call(action, payload, "POST")
+        topic = next((v for k, v in self._WRITE_TOPIC.items() if action.startswith(k)), None)
+        if topic and not (action == "invoices_expire" and not int((r or {}).get("n") or 0)):
+            self.emit(topic)
+        return r
+
+    # ---- Task B: migrated admin writes (signatures mirror app/core/engine.py) ----
+    def set_role(self, aid: int, role: str) -> None:
+        self._post("users_set_role", {"id": aid, "role": role})
+    def set_status(self, aid: int, status: str, reason: str = "") -> None:
+        self._post("users_set_status", {"id": aid, "status": status, "reason": reason})
+    def kick(self, aid: int, log: bool = True) -> None:
+        self._post("users_kick", {"id": aid, "log": bool(log)})
+    def revoke_keys(self, aid: int) -> int:
+        return int(self._post("users_revoke_keys", {"id": aid})["n"])
+    def delete_user(self, aid: int) -> None:
+        self._post("users_delete", {"id": aid})
+    def send_message(self, aid: int, text: str) -> None:
+        self._post("users_send_message", {"id": aid, "text": text})
+    def set_restriction(self, aid: int, kind: str, value) -> None:
+        self._post("users_set_restriction", {"id": aid, "kind": kind, "value": value})
+    def grant_plan(self, aid: int, plan_id: int, days=None, source: str = "admin_grant") -> None:
+        self._post("users_grant_plan", {"id": aid, "plan_id": plan_id, "days": days, "source": source})
+    def set_role_permission(self, role_id: int, key: str, allowed: bool) -> None:
+        self._post("roles_set_permission", {"role_id": role_id, "key": key, "allowed": bool(allowed)})
+    def create_role(self, name: str) -> int:
+        return int(self._post("roles_create", {"name": name})["id"])
+    def save_plan(self, pid: int, data: dict, strategy_ids=None) -> None:
+        pay = dict(data); pay["id"] = pid
+        if strategy_ids is not None: pay["strategy_ids"] = sorted(int(x) for x in strategy_ids)
+        self._post("plans_save", pay)
+    def save_payment_method(self, mid: int, enabled: bool, address: str, min_conf: int) -> None:
+        self._post("payment_methods_save", {"id": mid, "enabled": bool(enabled), "address": address, "min_conf": min_conf})
+    def invoice_action(self, ref: str, action: str, tx=None) -> None:
+        self._post("invoices_action", {"ref": ref, "action": action, "tx": tx})
+    def expire_invoices(self) -> int:
+        # runs on every Payments page open: never let it break the page (old server, network error)
+        try:
+            return int((self._post("invoices_expire", {}) or {}).get("n") or 0)
+        except Exception:
+            LOG.warning("invoices_expire failed", exc_info=True); return 0
+    def save_exchange(self, eid: int, **kw) -> None:
+        pay = dict(kw); pay["id"] = eid
+        self._post("exchanges_save", pay)
+    def add_exchange(self, name: str, markets: str) -> int:
+        return int(self._post("exchanges_add", {"name": name, "markets": markets})["id"])
+    def publish_announcement(self, kind: str, title_en: str, body_en: str, title_fa: str, body_fa: str,
+                             audience: str, push: bool, pinned: bool, expires) -> int:
+        return int(self._post("announcements_publish", {"kind": kind, "title_en": title_en, "body_en": body_en,
+                                                        "title_fa": title_fa, "body_fa": body_fa, "audience": audience,
+                                                        "push": bool(push), "pinned": bool(pinned), "expires": expires})["id"])
+    def save_strategy(self, data: dict, strategy_id=None) -> int:
+        pay = dict(data)
+        if strategy_id is not None: pay["id"] = strategy_id
+        return int(self._post("strategies_save", pay)["id"])
+
+    # ---- Task C: named reads replacing e.one()/e.q() ----
+    def dataset(self, did): return self._row("dataset_get&id=%s" % did)
+    def dataset_summary(self, did): return self._row("dataset_get&id=%s" % did)
+    def code_label(self, cid): return self._row("code_label&id=%s" % cid)
+    def user_key_count(self, aid): return int(self._act("user_key_count&id=%s" % aid)["n"])
+    def user_autotrade(self, aid): return self._row("user_autotrade&id=%s" % aid)
+    def active_sub_count(self): return int(self._act("active_sub_count")["n"])
+    def pending_invoice_count(self): return int(self._act("pending_invoice_count")["n"])
+    def expiring_subs(self, days=7): return self._rows("expiring_subs&days=%d" % days)
+    def signal_orders(self, sid): return self._rows("signal_orders&id=%s" % quote(str(sid)))
+    def deliveries_export(self): return self._rows("deliveries_export")
+    def login_attempts(self, username): return self._rows("login_attempts&username=" + quote(str(username)))
+    def strategy_has_active_model(self, sid): return self._row("strategy_has_active_model&id=%s" % sid)
 
     @property
     def mode(self): return str(self.setting("mode", "paper")).upper()
 
     def __getattr__(self, name):
         if name in RemoteEngine._NOT_MIGRATED:
-            if name not in self._warned:
-                self._warned.add(name); LOG.warning("not migrated: %s", name)
-            def _stub(*a, **k): return []
+            from .i18n import tr
+            def _stub(*a, **k):
+                raise NotImplementedError(tr("Not available yet in online mode"))
             return _stub
         raise AttributeError(name)
 

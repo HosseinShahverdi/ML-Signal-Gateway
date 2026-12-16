@@ -72,7 +72,7 @@ class WorkspaceScreen(Screen):
         self.td_body = W.vbox(spacing=4)
         self.sel_ds = None
         self.td.add(self.td_body, "stretch",
-                    W.hbox(W.button(tr("Upload file"), "upload", on_click=lambda: self.win.go("data", upload=True)),
+                    W.hbox(W.online_disabled(W.button(tr("Upload file"), "upload", on_click=lambda: self.win.go("data", upload=True)), self.e),
                            W.button(tr("Delete file"), "trash-2", on_click=self._delete_ds)),
                     W.button(tr("TRAIN SELECTED MODULE"), "cpu", "Primary", self._train))
         g.add(1, self.td)
@@ -212,7 +212,7 @@ class DataScreen(Screen):
         self.ds_list = QListWidget()
         self.ds_list.setStyleSheet("QListWidget{border:none;}")
         self.ds_list.currentRowChanged.connect(self._pick)
-        lst.add(self.ds_list, W.button(tr("Upload file"), "upload", "Primary", self.open_file),
+        lst.add(self.ds_list, W.online_disabled(W.button(tr("Upload file"), "upload", "Primary", self.open_file), self.e),
                 W.button(tr("Sample dataset (synthetic)"), "sparkles", on_click=self.sample),
                 W.button(tr("Delete file"), "trash-2", "Danger", self._delete))
         g.add(0, lst)
@@ -245,7 +245,7 @@ class DataScreen(Screen):
 
     def _pick(self, row):
         if 0 <= row < len(self._ids):
-            d = self.e.one("SELECT * FROM datasets WHERE id = ?", (self._ids[row],))
+            d = self.e.dataset(self._ids[row])
             self.load(Path(d["file_path"]), roles=json.loads(d["column_roles"]), dataset_id=d["id"])
 
     def sample(self):
@@ -387,7 +387,7 @@ class TrainScreen(Screen):
             self.toast(tr("Create a strategy first: models belong to a strategy."), error=True)
             return
         from ...core.ml import load_table, train
-        d = self.e.one("SELECT * FROM datasets WHERE id = ?", (did,))
+        d = self.e.dataset(did)
         roles = json.loads(d["column_roles"])
         module = self.module.currentData()
         params = {k: e.text() for k, e in self.params.items()}
@@ -457,7 +457,7 @@ class TrainScreen(Screen):
         for n in rep.notes:
             b.addWidget(W.label(n, color=T.WARNING, wrap_=True))
         b.addLayout(W.hbox(W.button(tr("Set as ACTIVE"), "check", "Primary", self._activate),
-                           W.button(tr("Export bundle (.zip)"), "download", on_click=self._export),
+                           W.online_disabled(W.button(tr("Export bundle (.zip)"), "download", on_click=self._export), self.e),
                            W.button(tr("Open in Models"), "box", on_click=lambda: self.win.go("models", select=self.model_id)),
                            "stretch"))
 
@@ -541,7 +541,7 @@ class ModelsScreen(Screen):
         m = self.e.model(self.sel)
         rep = json.loads(m["report"] or "{}")
         self.dbody.addWidget(W.wrap(W.hbox(W.label(ltr(m["name"]), "Value"), W.Badge(m["status"].upper()), "stretch")))
-        ds = self.e.one("SELECT file_name, rows FROM datasets WHERE id = ?", (m["dataset_id"],)) if m["dataset_id"] else None
+        ds = self.e.dataset_summary(m["dataset_id"]) if m["dataset_id"] else None
         bands = json.loads(m["band_stats"] or "[]")
         top = [b for b in bands if b[0] in ("80-100", "60-79")]
         n60 = sum(b[2] for b in top)

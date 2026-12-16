@@ -764,3 +764,12 @@ class Dialog:
         self.lay.addLayout(hbox("stretch", button(tr("Cancel"), kind="Ghost", on_click=self.d.reject),
                                 button(ok_text or tr("Save"), "check", "Primary", ok)))
         return self.d.exec() == QDialog.Accepted
+
+
+def online_disabled(btn, eng):
+    """Disable file-upload / local-only actions when running against the central API."""
+    from ..core.remote_engine import RemoteEngine
+    if isinstance(eng, RemoteEngine):
+        btn.setEnabled(False)
+        btn.setToolTip(tr("Not available yet in online mode"))
+    return btn

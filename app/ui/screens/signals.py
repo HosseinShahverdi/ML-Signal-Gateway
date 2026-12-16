@@ -159,7 +159,7 @@ class SignalsScreen(Screen):
                                               "Muted"), "stretch", spacing=8)))
         d.addWidget(W.label(tr("Delivery"), "Title"))
         dl = self.e.deliveries(s["id"])
-        orders = self.e.q("SELECT venue, status, mode, error FROM orders WHERE signal_id = ?", (s["id"],))
+        orders = self.e.signal_orders(s["id"])
         d.addWidget(W.kv_grid([("Telegram", tr(dl.get("telegram", "off"))), ("Mobile app", tr(dl.get("app", "off"))),
                                ("Orders", ", ".join(f"{o['venue']} {o['mode']} {o['status']}" for o in orders) or tr("none"))]))
         d.addWidget(W.label(tr("Strategy"), "Title"))
@@ -241,8 +241,7 @@ class PublishScreen(Screen):
         self._preview()
 
     def refresh(self, topic):
-        rows = self.e.q("SELECT d.created_at, s.symbol, s.side, s.score, d.channel, d.status FROM signal_deliveries d "
-                        "JOIN signals s ON s.id = d.signal_id ORDER BY d.id DESC LIMIT 40")
+        rows = self.e.deliveries_export()
         W.fill_table(self.log_tbl, [(local_time(r["created_at"]), f"{ltr(r['symbol'])} {tr(r['side'].upper())}",
                                      W.ScoreChip(r["score"]), tr(r["channel"].capitalize()),
                                      (tr(r["status"]), T.SUCCESS if r["status"] in ("sent", "delivered", "queued") else T.DANGER))
