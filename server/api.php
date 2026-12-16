@@ -237,7 +237,7 @@ case 'roles_list':
 case 'permission_matrix':
   admin($pdo,'users.manage');
   out(['roles'=>all($pdo,"SELECT id,name,is_system FROM roles ORDER BY id"),
-       'perms'=>all($pdo,"SELECT `key`,section,name_en AS label_en,name_fa AS label_fa FROM permissions ORDER BY `key`"),
+       'perms'=>all($pdo,"SELECT `key`,section,name_en,name_fa,name_en AS label_en,name_fa AS label_fa FROM permissions ORDER BY section,`key`"),
        'cells'=>array_map(fn($r)=>[(int)$r['role_id'],$r['permission_key'],(int)$r['allowed']], all($pdo,"SELECT role_id,permission_key,allowed FROM role_permissions"))]);
 case 'user_get':
   admin($pdo,'users.manage'); out(one($pdo,"SELECT a.*,r.name role FROM accounts a JOIN roles r ON r.id=a.role_id WHERE a.id=?",[(int)($_GET['id']??0)])?:new stdClass);
@@ -377,9 +377,9 @@ case 'client_me':
   $prof=one($pdo,"SELECT * FROM autotrade_profiles WHERE account_id=?",[$acc['id']]);
   $sub=one($pdo,"SELECT * FROM v_active_subscription WHERE account_id=?",[$acc['id']]);
   out(['account'=>['id'=>(int)$acc['id'],'username'=>$acc['username'],'display_name'=>$acc['display_name'],'role'=>((int)$acc['role_id']===1?'Admin':((int)$acc['role_id']===3?'PC trader':'Member'))],
-       'permissions'=>$pm,'restrictions'=>restrictions($pdo,(int)$acc['id']),'plan'=>$sub?:null,
+       'permissions'=>$pm,'restrictions'=>(object)restrictions($pdo,(int)$acc['id']),'plan'=>$sub?:null,
        'mode'=>strtoupper((string)(one($pdo,"SELECT `value` FROM settings WHERE `key`='mode'")['value']??'paper')),
-       'server_version'=>'','autotrade'=>$prof?:[],'strategies'=>allowed_strategies($pdo,(int)$acc['id'])]);
+       'server_version'=>'','autotrade'=>$prof?:new stdClass(),'strategies'=>allowed_strategies($pdo,(int)$acc['id'])]);
 case 'client_orders':
   [$acc,$pm]=auth($pdo); out(all($pdo,"SELECT * FROM orders WHERE account_id=? ORDER BY id DESC LIMIT 300",[$acc['id']]));
 case 'client_report_order':
@@ -425,7 +425,7 @@ case 'login_attempts':
 case 'user_subscription':
   admin($pdo,'users.manage'); out(one($pdo,"SELECT * FROM v_active_subscription WHERE account_id=?",[(int)($_GET['id']??0)])?:new stdClass);
 case 'user_restrictions':
-  admin($pdo,'users.manage'); out(restrictions($pdo,(int)($_GET['id']??0)));
+  admin($pdo,'users.manage'); out((object)restrictions($pdo,(int)($_GET['id']??0)));
 case 'plan_strategies':
   auth($pdo); out(array_map(fn($r)=>(int)$r['strategy_id'], all($pdo,"SELECT strategy_id FROM plan_strategies WHERE plan_id=?",[(int)($_GET['id']??0)])));
 case 'revenue_30d':

@@ -134,7 +134,7 @@ class ClientData(QObject):
     # -- local MT5 execution --------------------------------------------------------------
     def _auto_trade(self) -> None:
         prof = self.me.get("autotrade") or {}
-        if not prof.get("enabled") or prof.get("paused") or self.me.get("restrictions", {}).get("no_autotrade") == "1":
+        if not prof.get("enabled") or prof.get("paused") or (self.me.get("restrictions") or {}).get("no_autotrade") == "1":
             return
         if "autotrade.mt5_pc" not in self.me.get("permissions", []) or self.me.get("mode") == "HALTED":
             return

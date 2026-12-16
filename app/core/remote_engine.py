@@ -180,7 +180,10 @@ class RemoteEngine:
         return [(r["created_at"], "") for r in self._rows("messages_list&id=%s" % aid)]
     def user(self, account_id): return self._row("user_get&id=%s" % account_id)
     def subscription(self, aid): return self._row("user_subscription&id=%s" % aid)
-    def restrictions(self, aid): return self._act("user_restrictions&id=%s" % aid)
+    def restrictions(self, aid):
+        # PHP encodes an empty assoc array as [] -> always hand the screens a dict
+        r = self._act("user_restrictions&id=%s" % aid)
+        return r if isinstance(r, dict) else {}
     def plan_strategy_ids(self, pid): return [int(x) for x in self._act("plan_strategies&id=%s" % pid)]
     def revenue_30d(self): return float(self._act("revenue_30d")["v"])
     def member_count(self): return int(self._act("member_count")["n"])

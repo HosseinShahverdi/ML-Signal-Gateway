@@ -83,8 +83,8 @@ PM = {"id": "1", "asset": "USDT", "network": "TRC20", "address": "T...", "deriva
 PM2 = dict(PM, id="2", network="BEP20", min_confirmations="15")
 ROLE = {"id": "1", "name": "Admin", "is_system": "1"}
 ROLE2 = {"id": "2", "name": "Member", "is_system": "1"}
-PERM = {"key": "signals.view", "section": "signals", "label_en": "View signals", "label_fa": "مشاهده"}
-PERM2 = {"key": "users.manage", "section": "users", "label_en": "Manage users", "label_fa": "مدیریت کاربران"}
+PERM = {"key": "signals.view", "section": "signals", "name_en": "View signals", "name_fa": "مشاهده"}
+PERM2 = {"key": "users.manage", "section": "users", "name_en": "Manage users", "name_fa": "مدیریت کاربران"}
 AUDIT = {"id": "1", "actor": "system", "action": "install", "target": None, "detail": None, "ip": None,
          "created_at": "2026-01-01 00:00:00"}
 AUDIT2 = dict(AUDIT, id="2", actor="@admin", action="login")
@@ -123,11 +123,11 @@ FIX = {
     "revenue_30d": {"v": "19"}, "expiring_subs": [], "plan_strategies": ["1"],
     "user_subscription": {"account_id": "2", "plan_id": "1", "plan": "Basic", "ends_at": "2099-01-01 00:00:00",
                           "status": "active"},
-    "user_restrictions": {}, "user_key_count": {"n": "0"}, "user_autotrade": {},
+    "user_restrictions": [], "user_key_count": {"n": "0"}, "user_autotrade": {},
     "strategy_has_active_model": {"1": "1"}, "code_label": {"label": "batch"},
     "webhook_log": [WEBHOOK, WEBHOOK2],
     "client_me": {"account": {"id": "2", "username": "alice", "display_name": "Alice", "role": "PC trader"},
-                  "permissions": PERMS, "restrictions": {}, "plan": None, "mode": "PAPER", "server_version": "",
+                  "permissions": PERMS, "restrictions": [], "plan": None, "mode": "PAPER", "server_version": "",
                   "autotrade": {}, "strategies": [{"id": "1", "key": "default", "name": "Default feed",
                                                   "market": "forex", "style": "swing", "timeframe": "15m",
                                                   "model": "m1", "allowed": "1", "desc_en": "", "desc_fa": ""}]},
@@ -244,3 +244,20 @@ def test_connection_source_order_and_reset(tmp_path, monkeypatch):
     out = c.reset_to_default()
     assert out == "https://bundled.example/psb/api.php"
     assert c.source()[0] == "bundled"
+
+
+def test_roles_grid_shows_permission_names(qapp):
+    """Every permission row in Settings > Roles must show its name (blank labels = API/screen key mismatch)."""
+    from PySide6.QtWidgets import QLabel
+    from app.core.remote_engine import RemoteEngine
+    from app.ui.shell import MainWindow
+    eng = RemoteEngine("http://fake.invalid/api.php")
+    eng.api = FakeApiClient()
+    eng.apply_login({"account": {"id": 1, "username": "admin", "display_name": "Admin", "role_id": 1},
+                     "permissions": PERMS, "must_change_password": 0})
+    win = MainWindow(eng, None)
+    win.show(); win.go("roles"); qapp.processEvents()
+    scr = win.screen("roles"); scr.refresh("show"); qapp.processEvents()
+    texts = [l.text() for l in scr.findChildren(QLabel)]
+    assert ("View signals" in texts or "مشاهده" in texts) and ("Manage users" in texts or "مدیریت کاربران" in texts)
+    win.close()
