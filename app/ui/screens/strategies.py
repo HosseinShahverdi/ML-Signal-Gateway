@@ -46,6 +46,7 @@ class StrategiesScreen(Screen):
                                   W.label(tr(STYLE_LABEL.get(s["style"]))), spacing=4))
             acts = W.wrap(W.hbox(
                 W.button("", "pencil", "Ghost", lambda _=False, i=s["id"]: self.win.go("strategy_wizard", edit_id=i), tr("Edit")),
+                W.button("", "radio", "Ghost", lambda _=False, i=s["id"]: self._alert_json(i), tr("TradingView alert message")),
                 W.button("", "download", "Ghost", lambda _=False, i=s["id"]: self._export(i), tr("Export")),
                 W.button("", "trash-2", "Ghost", lambda _=False, i=s["id"]: self._delete(i), tr("Delete")), spacing=2))
             rows.append((ltr(s["name"]), style, tr(MARKET_LABEL.get(s["market"], "")), ltr(s["model"] or "-"),
@@ -54,6 +55,51 @@ class StrategiesScreen(Screen):
                          W.Toggle(bool(s["visible"]), lambda v, i=s["id"]: self.e.set_strategy_visible(i, v)),
                          W.Badge(s["status"].upper()), acts))
         W.fill_table(self.tbl, rows)
+
+    def _alert_json(self, sid):
+        from PySide6.QtWidgets import QDialog, QVBoxLayout, QPlainTextEdit
+        from ...core import connection as _conn
+        s = next((x for x in self.e.strategies() if x["id"] == sid), None)
+        if not s:
+            return
+        feats = []
+        try:
+            for m in self.e.models():
+                if m.get("strategy_id") == sid and m.get("status") == "active":
+                    feats = json.loads(m.get("features") or "[]")
+                    break
+        except Exception:
+            feats = []
+        wh = self.e.webhook_url() if hasattr(self.e, "webhook_url") else "-"
+        secret = self.e.secret("webhook.secret") or "WEBHOOK_SECRET"
+        # named Pine plots: plot(slLevel, "SL"), plot(tpLevel, "TP"), plot(rsi, "rsi") ... -> {{plot("SL")}}
+        fjson = ",".join('"%s":{{plot("%s")}}' % (f, f) for f in feats)
+        signal = ('{"secret":"%s","event":"signal","strategy":"%s","symbol":"{{ticker}}",'
+                  '"side":"{{strategy.order.action}}","price":{{close}},"sl":{{plot("SL")}},"tp":{{plot("TP")}},'
+                  '"timeframe":"{{interval}}","time":"{{time}}"' % (secret, s["key"]))
+        signal += (',"features":{%s}' % fjson) if fjson else ""
+        signal += '}'
+        price = '{"secret":"%s","event":"price","symbol":"{{ticker}}","price":{{close}}}' % secret
+        close = ('{"secret":"%s","event":"close","strategy":"%s","symbol":"{{ticker}}",'
+                 '"result":"tp_hit","price":{{close}}}' % (secret, s["key"]))
+        text = (tr("Webhook URL") + ": " + wh + "\n\n"
+                + tr("Signal alert") + ":\n" + signal + "\n\n"
+                + tr("Price alert (one per symbol, on bar close)") + ":\n" + price + "\n\n"
+                + tr("Close alert") + ":\n" + close + "\n\n"
+                + tr("In Pine, plot the stop and target as plots named \"SL\" and \"TP\", and each model feature as a plot with the same name. The secret is WEBHOOK_SECRET from the server config.php."))
+        d = QDialog(self)
+        d.setWindowTitle(tr("TradingView alert message"))
+        d.setMinimumSize(720, 460)
+        lay = QVBoxLayout(d)
+        box = QPlainTextEdit()
+        box.setReadOnly(True)
+        box.setPlainText(text)
+        box.setLayoutDirection(Qt.LeftToRight)
+        lay.addWidget(box)
+        lay.addLayout(W.hbox(W.button(tr("Copy"), "copy", "Primary",
+                                      lambda: (QGuiApplication.clipboard().setText(text), self.toast(tr("Copied.")))),
+                             W.button(tr("Close"), "x", "Ghost", d.accept), "stretch"))
+        d.exec()
 
     def _export(self, sid):
         s = self.e.strategy(sid)

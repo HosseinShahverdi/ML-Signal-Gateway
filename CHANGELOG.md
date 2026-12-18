@@ -1,4 +1,23 @@
 # Changelog
+## v0.5.0 (server-side signal pipeline)
+- New server/lib.php: shared DB/helpers moved out of api.php, signal_transition() (transactional, refuses closed),
+  psb_decide()/track_signal() = exact port of app/core/status.py PriceMonitor, score_features() (psb-model-1),
+  to_binance()/binance_prices(), handle_webhook() shared by api.php and webhook.php.
+- New server/webhook.php: tiny always-reachable TradingView entry point; events signal / price / close;
+  optional WEBHOOK_IP_ALLOW; never 5xx for bad payloads.
+- New server/cron_signals.php (CLI, GET_LOCK, cron_log): age/arb expiry + batched Binance mid prices every minute.
+- api.php: requires lib.php; case 'webhook' delegates to handle_webhook(); new admin action cron_status.
+- migrate_v050.sql: models.export_json, cron_log, signals(symbol,status) index.
+- .htaccess: only api.php/webhook.php reachable; lib/config/cron/tests denied.
+- Client: Settings > Server connection shows webhook URL + Copy + last cron run (red > 5 min);
+  Strategies list has a "TradingView alert message" dialog with signal/price/close JSON and model feature placeholders.
+- Tests: server/tests/{tracker_test,webhook_test,score_parity}.php and tests/test_status_parity.py (shared case table).
+- Review fixes: webhook URL derived from the engine's API address (RemoteEngine.webhook_url); TradingView alert
+  template uses {{strategy.order.action}} and named plots {{plot("SL")}} / {{plot("TP")}} / {{plot("<feature>")}}
+  instead of sl/tp = 0 (which was always rejected); install_mysql.sql legal_documents.status VARCHAR(16)
+  (fresh installs aborted on 'published'), also fixed for existing DBs in migrate_v050.sql.
+- Verified on MariaDB 10.11 + PHP: tracker_test, webhook_test, cron run, HTTP webhook signal -> in_trade -> tp_hit.
+
 ## v0.4.0
 - No fake success: _NOT_MIGRATED write stubs raise NotImplementedError(tr("Not available yet in online mode"));
   guard() now shows an error toast. expire_invoices migrated (server-side UPDATE, returns count).

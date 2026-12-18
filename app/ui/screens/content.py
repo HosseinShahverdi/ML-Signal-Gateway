@@ -377,8 +377,15 @@ class SettingsScreen(Screen):
         self.srv.setPlaceholderText("https://your-host/psb/api.php")
         kind, path = _conn.source()
         self.srv_src = W.label(tr("Source: {k} ({p})", k=kind, p=path), "Small", wrap_=True)
+        self.wh_url = self._webhook_url()
+        self.wh_lbl = W.label(tr("Webhook URL: {u}", u=self.wh_url), "Small", wrap_=True)
+        self.wh_lbl.setLayoutDirection(Qt.LeftToRight)
+        self.cron_lbl = W.label("", "Small", wrap_=True)
         sv.add(W.kv_grid([("API URL", self.srv)], key_w=110),
                self.srv_src,
+               self.wh_lbl,
+               W.hbox(W.button(tr("Copy webhook URL"), "copy", "Ghost", self._copy_webhook), "stretch"),
+               self.cron_lbl,
                W.hbox(W.button(tr("Save server"), "check", "Primary", self._save_api_server),
                       W.button(tr("Reset to default"), "refresh-cw", "Ghost", self._reset_server), "stretch"),
                W.muted(tr("The client always talks to this central server. Saved on this PC; no local database.")))
@@ -402,6 +409,7 @@ class SettingsScreen(Screen):
                                                             f"http://<public-address>:{e.setting('server.port')}") + "/webhook"))
         self.mt5_state.setText(tr("MT5: {s}", s=st.get("mt5", "-")))
         self.up_state.setText(tr("Last check: {s}", s=e.setting("update.last_check", "-")))
+        self._refresh_cron()
         W.clear(self.sec_body)
         for t, s, ok in (("Field encryption (AES-256-GCM)", tr("active"), True),
                          ("Master key protection", e.key_protection, e.key_protection == "dpapi"),
@@ -495,6 +503,33 @@ class SettingsScreen(Screen):
         from ..auth import ChangePasswordDialog
         if ChangePasswordDialog(self.e, forced=False).exec():
             self.toast(tr("Password changed."))
+
+    def _webhook_url(self) -> str:
+        return self.e.webhook_url() if hasattr(self.e, "webhook_url") else "-"
+
+    def _copy_webhook(self):
+        from PySide6.QtGui import QGuiApplication
+        QGuiApplication.clipboard().setText(self._webhook_url())
+        self.toast(tr("Webhook URL copied."))
+
+    def _refresh_cron(self):
+        from ...core.remote_engine import RemoteEngine
+        if not isinstance(self.e, RemoteEngine):
+            self.cron_lbl.setText("")
+            return
+
+        def done(r, err):
+            if err or not isinstance(r, dict) or not r.get("last_run"):
+                self.cron_lbl.setText(tr("Server tracker: no cron run recorded yet."))
+                self.cron_lbl.setStyleSheet(f"color:{T.DANGER};")
+                return
+            age = int(r.get("age_s") or 0)
+            stale = age > 300
+            self.cron_lbl.setText(tr("Server tracker: last run {t} ({m} min ago), {n} open, {k} transitions",
+                                     t=r["last_run"], m=age // 60, n=r.get("open_signals", 0),
+                                     k=r.get("transitions", 0)))
+            self.cron_lbl.setStyleSheet(f"color:{T.DANGER if stale else T.SUCCESS};")
+        run_async(self.e.cron_status, done)
 
     def _save_api_server(self):
         from ...core import connection as _conn

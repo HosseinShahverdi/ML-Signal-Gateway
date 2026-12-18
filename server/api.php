@@ -1,71 +1,9 @@
 <?php
 // PSB ML Signal Gateway - central JSON API. PHP 7.4+/8.x, PDO MySQL.
-// Deploy: config.php + api.php in a web folder (e.g. public_html/psb/). Call api.php?action=...
+// Deploy: config.php + lib.php + api.php + webhook.php in a web folder (e.g. public_html/psb/).
 declare(strict_types=1);
-require __DIR__.'/config.php';
-header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store');
-function out($d,int $code=200){ http_response_code($code); echo json_encode($d,JSON_UNESCAPED_UNICODE); exit; }
-function fail(string $m,int $code=400){ out(['error'=>$m],$code); }
-try{
-  $pdo=new PDO('mysql:host='.DB_HOST.';dbname='.DB_NAME.';charset=utf8mb4',DB_USER,DB_PASS,[
-    PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,
-    PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,
-    PDO::ATTR_EMULATE_PREPARES=>false,
-    PDO::ATTR_STRINGIFY_FETCHES=>false]);
-  $pdo->exec("SET time_zone='+00:00'");
-}catch(Exception $e){ fail('db connection failed',500); }
-function q(PDO $p,string $s,array $a=[]){ $st=$p->prepare($s); $st->execute($a); return $st; }
-function one(PDO $p,string $s,array $a=[]){ return q($p,$s,$a)->fetch(); }
-function all(PDO $p,string $s,array $a=[]){ return q($p,$s,$a)->fetchAll(); }
-function body(){ $r=file_get_contents('php://input'); $j=json_decode($r,true); return is_array($j)?$j:[]; }
-function now(){ return gmdate('Y-m-d H:i:s'); }
-function audit(PDO $p,string $actor,string $action,string $target='',$detail=''){
-  q($p,"INSERT INTO audit_log (actor,action,target,detail,ip) VALUES (?,?,?,?,?)",
-    [$actor,$action,$target,$detail,$_SERVER['REMOTE_ADDR']??'']);
-}
-function perms(PDO $p,array $acc){
-  if((int)$acc['role_id']===1){ return array_column(all($p,"SELECT `key` FROM permissions"),'key'); }
-  $rows=all($p,"SELECT p.`key`, COALESCE(o.allowed, rp.allowed, 0) allowed
-     FROM permissions p
-     LEFT JOIN role_permissions rp ON rp.role_id=? AND rp.permission_key=p.`key`
-     LEFT JOIN account_permission_overrides o ON o.account_id=? AND o.permission_key=p.`key`",
-     [$acc['role_id'],$acc['id']]);
-  $out=[]; foreach($rows as $r){ if((int)$r['allowed']===1) $out[]=$r['key']; } return $out;
-}
-function bearer(){
-  // cPanel/Apache often strips Authorization; read every place it can appear.
-  $h=$_SERVER['HTTP_AUTHORIZATION']??$_SERVER['REDIRECT_HTTP_AUTHORIZATION']??'';
-  if(!$h && function_exists('getallheaders')){ foreach(getallheaders() as $k=>$v){ if(strcasecmp($k,'Authorization')===0){$h=$v;break;} } }
-  if(!$h && function_exists('apache_request_headers')){ foreach(apache_request_headers() as $k=>$v){ if(strcasecmp($k,'Authorization')===0){$h=$v;break;} } }
-  return $h;
-}
-function auth(PDO $p){
-  $h=bearer();
-  if(!preg_match('/Bearer\s+(\S+)/',$h,$m)) fail('missing bearer token',401);
-  $hash=hash('sha256',$m[1]);
-  $s=one($p,"SELECT * FROM sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?",[$hash,now()]);
-  if(!$s) fail('invalid or expired session',401);
-  $acc=one($p,"SELECT * FROM accounts WHERE id=? AND status='active'",[$s['account_id']]);
-  if(!$acc) fail('account not active',403);
-  return [$acc, perms($p,$acc)];
-}
-function need(array $perms,string $k){ if(!in_array($k,$perms,true)) fail('permission denied: '.$k,403); }
-function admin(PDO $p,string $perm){ [$a,$pm]=auth($p); need($pm,$perm); return $a; }
-function restrictions(PDO $p,int $aid){
-  $out=[];
-  foreach(all($p,"SELECT kind,value FROM account_restrictions WHERE account_id=? AND (ends_at IS NULL OR ends_at>?)",[$aid,now()]) as $r){ $out[$r['kind']]=$r['value']; }
-  return $out;
-}
-function allowed_strategies(PDO $p,int $aid){
-  return all($p,"SELECT s.id,s.`key`,s.name,s.market,s.style,s.timeframe,
-        (SELECT name FROM models m WHERE m.strategy_id=s.id AND m.status='active' LIMIT 1) AS model,
-        (CASE WHEN NOT EXISTS(SELECT 1 FROM plan_strategies ps WHERE ps.strategy_id=s.id)
-              OR EXISTS(SELECT 1 FROM plan_strategies ps JOIN subscriptions sub ON sub.plan_id=ps.plan_id
-                        WHERE ps.strategy_id=s.id AND sub.account_id=? AND sub.status IN ('active','grace') AND sub.ends_at>?)
-         THEN 1 ELSE 0 END) AS allowed
-        FROM strategies s WHERE s.visible=1 AND s.status='active' ORDER BY s.id",[$aid,now()]);
-}
+require __DIR__.'/lib.php';
+$pdo = db();
 $action=$_GET['action']??'';
 $in=body();
 switch($action){
@@ -221,30 +159,8 @@ case 'invoice_paid':
   audit($pdo,'@'.$acc['username'],'invoice_paid',(string)$id);
   out(['ok'=>true]);
 case 'webhook':
-  $raw=file_get_contents('php://input');
-  $ip=$_SERVER['REMOTE_ADDR']??'';
-  q($pdo,"INSERT INTO webhook_log (received_at,ip,body,result) VALUES (?,?,?,'received')",[now(),$ip,$raw]);
-  $logid=(int)$pdo->lastInsertId();
-  $sig=$_SERVER['HTTP_X_WEBHOOK_SIGNATURE']??'';
-  $secretOk = hash_equals(WEBHOOK_SECRET,(string)($in['secret']??''));
-  $hmacOk = $sig && hash_equals(hash_hmac('sha256',$raw,WEBHOOK_SECRET),$sig);
-  if(!$secretOk && !$hmacOk){ q($pdo,"UPDATE webhook_log SET result='rejected: secret' WHERE id=?",[$logid]); fail('bad webhook secret',401); }
-  $strat=one($pdo,"SELECT * FROM strategies WHERE `key`=? AND status='active'",[(string)($in['strategy']??'')]);
-  if(!$strat){ q($pdo,"UPDATE webhook_log SET result='rejected: strategy' WHERE id=?",[$logid]); fail('unknown or inactive strategy',404); }
-  $entry=(float)($in['price']??0); $sl=(float)($in['sl']??0); $tp=(float)($in['tp']??0);
-  if($entry<=0||$sl<=0||$tp<=0){ q($pdo,"UPDATE webhook_log SET result='rejected: levels' WHERE id=?",[$logid]); fail('invalid levels',400); }
-  $id=substr(hash('sha256',$strat['id'].'|'.($in['symbol']??'').'|'.($in['side']??'').'|'.$entry.'|'.$sl.'|'.$tp.'|'.($in['time']??'')),0,32);
-  $exists=one($pdo,"SELECT id FROM signals WHERE id=?",[$id]);
-  if($exists){ q($pdo,"UPDATE webhook_log SET result='duplicate' WHERE id=?",[$logid]); out(['ok'=>true,'duplicate'=>true,'id'=>$id]); }
-  $score=max(1,min(100,(int)$strat['baseline_score']));
-  $band=one($pdo,"SELECT `key` FROM score_bands WHERE ? BETWEEN low AND high",[$score]);
-  q($pdo,"INSERT INTO signals (id,strategy_id,symbol,side,timeframe,entry,sl,tp,model_score,score,band,is_baseline,status,updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,1,'waiting_entry',?)",
-    [$id,$strat['id'],(string)($in['symbol']??''),(string)($in['side']??'buy'),$in['timeframe']??null,$entry,$sl,$tp,$score,$score,$band['key'],now()]);
-  q($pdo,"INSERT INTO signal_events (signal_id,from_status,to_status,reason) VALUES (?,NULL,'waiting_entry','published')",[$id]);
-  q($pdo,"UPDATE webhook_log SET result='accepted' WHERE id=?",[$logid]);
-  audit($pdo,'webhook','signal_published',$id);
-  out(['ok'=>true,'id'=>$id,'score'=>$score,'band'=>$band['key']]);
+  $res = handle_webhook($pdo, (string)file_get_contents('php://input'));
+  out($res['body'], (int)$res['code']);
 
 case 'roles_list':
   admin($pdo,'users.manage'); out(all($pdo,"SELECT id,name,is_system FROM roles ORDER BY id"));
@@ -624,6 +540,13 @@ case 'announcements_publish':
   $id=(int)$pdo->lastInsertId();
   audit($pdo,'@'.$adm['username'],'publish news',(string)($in['title_en']??''));
   out(['ok'=>true,'id'=>$id]);
+case 'cron_status':
+  admin($pdo, 'system.risk');
+  $r = one($pdo, "SELECT job,started_at,ms,open_signals,transitions,error FROM cron_log WHERE job='signals' ORDER BY id DESC LIMIT 1");
+  if (!$r) { out((object)['last_run' => null, 'age_s' => null, 'ms' => 0, 'open_signals' => 0, 'transitions' => 0, 'error' => '']); }
+  out(['last_run' => $r['started_at'], 'age_s' => max(0, time() - ts($r['started_at'])),
+       'ms' => (int)$r['ms'], 'open_signals' => (int)$r['open_signals'],
+       'transitions' => (int)$r['transitions'], 'error' => (string)$r['error']]);
 default:
   fail('unknown action',404);
 }

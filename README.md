@@ -1,4 +1,4 @@
-# PSB - ML Signal Gateway (v0.4.0)
+# PSB - ML Signal Gateway (v0.5.0)
 
 Always-online Windows client + central PHP/MySQL server (cPanel).
 0.x = early development. The old v1.0.0 / v1.1.0 tags were prototypes and must not exist as releases
@@ -125,6 +125,41 @@ Upload the new `api.php` first (no database migration). For each step, reopen th
 | 21 | Upload / Backup / Rotate keys / Import / Export buttons | Disabled, tooltip "Not available yet in online mode". |
 
 **راهنمای فارسی (۰.۴.۰):** بعد از آپلود `api.php` جدید، در بخش کاربران نقش، وضعیت و محدودیت‌ها را تغییر دهید و صفحه را دوباره باز کنید تا مطمئن شوید ذخیره شده است. غیرفعال کردن یا حذف تنها ادمین فعال باید خطا بدهد. در بخش نقش‌ها یک دسترسی را خاموش کنید و با همان کاربر وارد شوید تا ببینید اعمال شده است. دکمه‌های آپلود، پشتیبان‌گیری و خروجی گرفتن فعلاً غیرفعال هستند.
+
+## Server deployment (v0.5.0 — signals run on the server)
+
+1. Upload to `public_html/psb/`: `lib.php`, `api.php`, `webhook.php`, `cron_signals.php`, `.htaccess`,
+   and your filled `config.php` (from `config.sample.php`). `config.php` must never be committed.
+2. phpMyAdmin → Import, in order: `db/install_mysql.sql` (new installs), `db/migrate_v035.sql`,
+   `db/migrate_v039.sql`, `db/migrate_v050.sql`. All migrations are idempotent.
+3. Optional hardening in `config.php`:
+   `define('WEBHOOK_IP_ALLOW', '52.89.214.238,34.212.75.30,54.218.53.128,52.32.178.7');`
+   (empty/undefined = allow all).
+4. cPanel → Cron Jobs (every minute):
+   `* * * * * /usr/local/bin/php /home/CPANEL_USER/public_html/psb/cron_signals.php >/dev/null 2>&1`
+5. Check `https://HOST/psb/api.php?action=health` → `{"ok":true,...}`, then in the app
+   Settings → Server connection: the webhook URL is shown with a Copy button and the last cron run
+   (red if older than 5 minutes).
+
+### TradingView alerts (three kinds, same webhook URL)
+
+URL: `https://HOST/psb/webhook.php`
+
+- Signal:
+  `{"secret":"...","event":"signal","strategy":"<key>","symbol":"{{ticker}}","side":"{{strategy.order.action}}","price":{{close}},"sl":{{plot("SL")}},"tp":{{plot("TP")}},"timeframe":"{{interval}}","time":"{{time}}","features":{"rsi":{{plot("rsi")}}},"atr":{{plot("atr")}}}`
+- Price (one alert per symbol, on bar close — this is how Forex prices reach the server):
+  `{"secret":"...","event":"price","symbol":"{{ticker}}","price":{{close}}}`
+- Close (optional, strategy-driven exit):
+  `{"secret":"...","event":"close","strategy":"<key>","symbol":"{{ticker}}","result":"tp_hit","price":{{close}}}`
+
+Crypto prices are additionally refreshed every minute from Binance bookTicker by the cron.
+Bad payloads return 400/401/404 (never 5xx, so TradingView does not retry-storm).
+
+### Server tests
+
+Notes: `.htaccess` blocks `*.json` in this folder, so host the updater manifest (update.json) in a different folder.
+The tracker uses one price per tick (mid for crypto, the alert price for forex). A market-entry signal is checked
+against the distance tolerance on every tick while waiting (the desktop tracker only checked it at publish time).
 
 ## Troubleshooting
 | Symptom | Check |

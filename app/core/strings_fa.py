@@ -598,3 +598,25 @@ FA.update({
     "Delete @{u}? They lose access and their exchange keys are removed. Payment and subscription history is kept.":
         "حساب @{u} حذف شود؟ دسترسی کاربر قطع و کلیدهای صرافی او پاک می\u200cشود. سوابق پرداخت و اشتراک حفظ می\u200cشود.",
 })
+FA.update({
+    "Webhook URL: {u}": "آدرس وب‌هوک: {u}",
+    "Copy webhook URL": "کپی آدرس وب‌هوک",
+    "Webhook URL copied.": "آدرس وب‌هوک کپی شد.",
+    "Server tracker: no cron run recorded yet.": "رهگیر سرور: هنوز اجرای کرون ثبت نشده است.",
+    "Server tracker: last run {t} ({m} min ago), {n} open, {k} transitions":
+        "رهگیر سرور: آخرین اجرا {t} ({m} دقیقه پیش)، {n} باز، {k} تغییر وضعیت",
+    "TradingView alert message": "پیام هشدار تریدینگ‌ویو",
+    "Webhook URL": "آدرس وب‌هوک",
+    "Signal alert": "هشدار سیگنال",
+    "Price alert (one per symbol, on bar close)": "هشدار قیمت (یک‌بار برای هر نماد، در بسته‌شدن کندل)",
+    "Close alert": "هشدار بستن",
+    "Replace sl/tp with your strategy levels; map features to your Pine plots.":
+        "حد ضرر/سود را با سطوح استراتژی خود جایگزین کنید؛ ویژگی‌ها را به plot های Pine متصل کنید.",
+    "Copy": "کپی",
+    "Copied.": "کپی شد.",
+    "Close": "بستن",
+})
+FA.update({
+    "In Pine, plot the stop and target as plots named \"SL\" and \"TP\", and each model feature as a plot with the same name. The secret is WEBHOOK_SECRET from the server config.php.":
+        "در Pine حد ضرر و حد سود را با plot هایی به نام \"SL\" و \"TP\" رسم کنید و هر ویژگی مدل را با plot همنام. رمز همان WEBHOOK_SECRET در config.php سرور است.",
+})

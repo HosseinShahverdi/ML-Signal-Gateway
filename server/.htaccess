@@ -2,3 +2,13 @@
 RewriteEngine On
 RewriteCond %{HTTP:Authorization} .
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+# Only api.php and webhook.php are web-reachable. Everything else here is denied.
+<FilesMatch "^(lib|config|config\.sample|setup|cron_[a-z_]+)\.php$">
+  Require all denied
+</FilesMatch>
+<FilesMatch "\.(sql|json|md|log|ini)$">
+  Require all denied
+</FilesMatch>
+RedirectMatch 403 ^(.*/)?tests/.*$
+Options -Indexes

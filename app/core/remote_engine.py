@@ -190,6 +190,16 @@ class RemoteEngine:
     def plan_strategy_ids(self, pid): return [int(x) for x in self._act("plan_strategies&id=%s" % pid)]
     def revenue_30d(self): return float(self._act("revenue_30d")["v"])
     def member_count(self): return int(self._act("member_count")["n"])
+    def webhook_url(self) -> str:
+        """https://host/psb/api.php -> https://host/psb/webhook.php (same folder as the API)."""
+        from .connection import api_url
+        u = (getattr(self.api, "base", "") or api_url() or "").split("?")[0]
+        if not u:
+            return "-"
+        return (u.rsplit("/", 1)[0] if u.endswith(".php") else u.rstrip("/")) + "/webhook.php"
+
+    def cron_status(self):
+        return self._act("cron_status")
     def models(self, search=""): return self._rows("models_list&search=" + quote(str(search)))
     def model(self, mid): return self._row("model_get&id=%s" % mid)
     def datasets(self): return self._rows("datasets_list")

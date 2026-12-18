@@ -29,7 +29,7 @@ from .pipeline import Alert, Gateway, StrategyDef
 from .scoring import ScoreBreakdown, band_for, should_execute
 from .status import EntryType, ExpiryRule, PriceMonitor, Status, TrackedSignal, r_multiple
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 UTC = dt.timezone.utc
 
 DEFAULT_SETTINGS = {
